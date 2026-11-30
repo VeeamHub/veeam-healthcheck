@@ -23,6 +23,8 @@ export VHC_WINHOST=user@winbox        # required; there is no default and no hos
 4. **For `--live`:** VBR installed and running locally with the Veeam PowerShell module, and an SSH account that is a VBR administrator. VHC on the VBR server uses Windows authentication, so no credential is passed or stored. The step fails unless the collected `_vbrinfo` `DbType` is `PostgreSql` (profile `vbr-13-pg`); for a host on another engine set `VHC_WINHOST_EXPECT_DB` (for example `MsSql`) and `VHC_WINHOST_LAB_PROFILE` (a key of `.github/scripts/live-csv-expectations.json`, or empty for none).
 5. **For `--gui`: an interactive desktop session that stays connected.** Sign in over RDP as the same user and leave the session open. **Disconnecting an RDP session locks the desktop, and a locked desktop has no UI Automation tree.** Close the RDP *window* only if your client keeps the session (check `query user` shows `Active`, not `Disc`), or use a console/auto-logon session instead. Also disable the screen lock and the screen saver timeout on that account.
 
+On the local machine, `winhost` also needs `python3` (it parses the host's `summary.json`); without it the command fails before any ssh call with `python3 is required for winhost (summary parsing)`.
+
 Scratch space is `%LOCALAPPDATA%\vhc-verify\<ID>` on the host, removed at the end of every run.
 
 ## What it does
@@ -49,7 +51,8 @@ The release build publishes a single-file, self-contained, unsigned exe, and `wi
 ### Cleanup guarantees
 
 - Every process the script starts is recorded with its PID and start time. A cleanup kills a recorded PID only while its start time still matches, and never kills anything by name.
-- The scheduled task is unregistered whether the run passed, failed, timed out or was interrupted (the next run's pre-clean and `winhost`'s `EXIT` trap run the same cleanup).
+- The scheduled task is unregistered whether the run passed, failed, timed out or was interrupted (`winhost`'s `EXIT` trap runs the same cleanup, and so does the pre-clean of a later run **with the same ID**, because it reads that ID's own scratch `state.json`; a run with a different ID does not remove the leftover, but its final check still reports it as `DIRTY`).
+- `VHC_WINHOST_KEEP=1` leaves the scratch folder on the host for debugging and skips both the cleanup and the "host is clean" check; unset it for a normal run.
 - The build runs with `-nodeReuse:false -p:UseSharedCompilation=false`, so it leaves no build servers behind.
 - One verification runs on a host at a time.
 - After cleanup the tool asks the host whether the scratch folder or any `vhc-verify-*` task is left, and fails if so.

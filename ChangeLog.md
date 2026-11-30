@@ -17,6 +17,13 @@ checksums, and scan results.
 
 - `SECURITY.md`: how to report a vulnerability privately, what the tool reads and writes, how releases are
   built, how to verify a download, and the known gaps.
+- VBR Locations: collection now reads the geographic Locations defined in Veeam Backup & Replication
+  (`Get-VBRLocation`, VBR 12.1 and later) and the managed servers, proxies, scale-out repositories, extents and
+  repositories assigned to each, and writes them to `_Locations.csv`. The Managed Servers, Proxies, SOBR, SOBR Extents and
+  Repositories tables each get a Location column when at least one of their rows has a location (a proxy with no
+  location of its own shows its host's), and a Locations section under Infrastructure lists every location and what is assigned to
+  it. Names are anonymized in scrubbed reports. Missing or unreadable location data leaves the column out and never
+  stops the report. Read-only.
 
 ### Changed
 
@@ -59,6 +66,8 @@ checksums, and scan results.
   read from the VBR REST API.
 - VB365 collection now records the real free-space percentage for local repositories instead of 0.00 %.
 - Scrubbed reports now anonymize the CDP proxy cache path.
+- Anonymized job session reports (`vHC-AnonymousReport/JobSessionReports/`) no longer show the real job name in their heading. The heading now carries the same token as the file name, per-machine child rows are scrubbed from their real name, and each file goes through the same final scrub pass as the main report.
+- Scrubbed reports no longer keep real names that start like a scrub token (for example a job named `Job_Nightly` or a server named `Server_01`). Only tokens the scrubber issued itself pass through unchanged.
 - Collection no longer loses `_nasBackup.csv`, `_nasBCJ.csv` or the restore-point sizing sweep when a job or backup references a repository that was deleted ("Unable to find repository id"). The broken object is skipped with a warning and everything else is collected; the skipped objects are listed in `_BrokenRepositoryReferences.csv`. The restore-point sweep also skips any single backup it cannot read (for example an encrypted or plug-in backup) with a warning instead of failing as a whole, `_nasBackup.csv` always carries its size columns, and Job Info shows 0 instead of failing when a CSV lacks them.
 - Job Info no longer stops rendering when a NAS backup job has no matching row in `_nasBackup.csv`; the later job sections and the Tape and Entra tables now appear.
 

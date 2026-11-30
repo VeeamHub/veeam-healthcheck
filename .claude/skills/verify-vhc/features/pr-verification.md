@@ -4,7 +4,7 @@ Entry point: `.claude/skills/verify-vhc/scripts/vhc-verify.sh pr <number|branch>
 
 Answers one question: **did this PR's green checks actually exercise the code the PR changed?** It exists because a workflow that never ran shows up as *absent*, not as failed. PR #295 changed the three live-VBR jobs in `ci-cd.yaml`, every PR check was green, and none of them ran those jobs, because `ci-cd.yaml` only triggers on push to master/dev and `workflow_dispatch`.
 
-Implementation: PowerShell 7 (`scripts/Invoke-PrVerify.ps1` -> `PrVerifyRun.psm1` orchestration -> `PrVerify.psm1` pure logic), shelling out to `gh` with whatever auth is ambient. Tests: `scripts/PrVerify.Tests.ps1` (Pester 5, offline).
+Implementation: PowerShell 7 (`scripts/Invoke-PrVerify.ps1` -> `PrVerifyRun.psm1` orchestration -> `PrVerify.psm1` pure logic), shelling out to `gh` with whatever auth is ambient. Every mode reads the GitHub API, so `gh` must be authenticated (`gh auth login` or `GH_TOKEN`); without it the run stops at the first `gh` call with exit 70 and `pr-verify error: gh ... failed (exit 4): To get started with GitHub CLI, please run:  gh auth login ...`. That is a missing precondition, not a verdict. Tests: `scripts/PrVerify.Tests.ps1` (Pester 5, offline).
 
 ## What it does
 
@@ -24,7 +24,7 @@ Workflow edits are judged per job: the patch hunks are intersected with the job 
 | FAILED | 1 | A required check failed, or any other check on the SHA failed, or a hygiene check is `fail`. |
 | NEEDS-RUN | 2 | Something touched was not exercised (or is still running). The report prints the command that would exercise it. |
 | NEEDS-HUMAN | 3 | Only a human can prove it (live VB365, a publish-only job), or a changed file maps to no surface. |
-| (tool error) | 70 | The verifier itself broke. |
+| (tool error) | 70 | The verifier itself broke, or `gh` is not authenticated. Read the `pr-verify error:` line. (A missing `pwsh` is caught earlier by `vhc-verify.sh`, which fails with `pwsh (PowerShell 7) is required for 'pr'`.) |
 
 Precedence: FAILED > NEEDS-RUN > NEEDS-HUMAN > VERIFIED. Run the NEEDS-RUN commands first; what is left is the human part.
 
@@ -35,7 +35,7 @@ Data, tracked, and checked by a test.
 - `surfaces.<id>`: `paths` (globs), optional `exclude`, `checks`, optional `residue`. Glob syntax: `**/` zero or more directories, `**` anything, `*` anything but `/`, `?` one char but `/`. A file may sit on several surfaces; all of them must be satisfied.
 - A **check** has an `id`, a `title`, `required` (default true) and one or more of:
   - `ci`: a list of `{workflow, job}` alternatives (any-of). The job must exist in `workflows`.
-  - `local`: `vhc-verify.sh` subcommands (all-of) that give the same proof on a laptop: `build import-report import-scrub cli-checks cli-matrix import-layouts render tests pester`. `--run` executes these for checks CI did not cover.
+  - `local`: local checks (all-of) that give the same proof on a laptop: the `vhc-verify.sh` subcommands `build import-report import-scrub cli-checks cli-matrix import-layouts render tests`, plus `pester`, which is not a `vhc-verify.sh` subcommand (`PrVerifyRun.psm1` runs Pester itself). `--run` executes these for checks CI did not cover.
   - `builtin`: a static check done by the verifier itself (`docs-sanity`, `changelog-format`, `shell-syntax`, `json-syntax`). Docs-only and changelog-only PRs are VERIFIED this way: relative links resolve, fences balance, no conflict markers, `[Unreleased]` present, a link definition per version. Only *new* problems against the base count.
   - `status`: a list of `{context, step}`. A commit status posted by `vhc-verify.sh winhost --status` on the head SHA (context `verify-vhc/windows-host`) counts as having run that step (`build`, `xunit`, `live` or `gui`). It is an alternative to `ci`, so a PR touching GUI code can reach VERIFIED from a Windows host run when the CI job is blocked. Only the newest status of the context counts; a step the description does not name was not run; a `FAIL` or a non-zero fail count fails the check; a `gui` run with skipped tests does not count (the full-Run test needs `--live`). The description grammar is counts only (see [windows-host](./windows-host.md#--status)). Anyone with push access can post a status, so treat it as reviewer evidence, not a gate. The workflow needs `statuses: read`.
   - `human`: text for what only a person can do. Makes the surface NEEDS-HUMAN.
@@ -55,7 +55,7 @@ Run the map test locally:
 pwsh -NoProfile -c 'Import-Module Pester -MinimumVersion 5.0.0; Invoke-Pester -Path .claude/skills/verify-vhc/scripts/PrVerify.Tests.ps1 -CI'
 ```
 
-It runs in CI in `crossplatform-tests.yml` job `verify-vhc` (any PR touching `.claude/skills/verify-vhc/**`) and in `pester-tests.yml` (any PR touching a `.ps1`). It asserts: every tracked file matches a glob, every glob matches a tracked file, the registry equals the workflow files and their jobs, every `ci` / `local` / `builtin` reference resolves, plus the verdict logic, the dispatch gates and an offline replay of the PR #295 failure mode.
+It runs in CI in `crossplatform-tests.yml` job `verify-vhc` (any PR touching that workflow's paths: `.claude/skills/verify-vhc/**`, `tools/report-smoke/**`, and `vHC/**` `.cs`, `.csproj`, `.axaml`, `.resx` or `HC_Reporting` `.css` files) and in `pester-tests.yml` (any PR touching a `.ps1`). It asserts: every tracked file matches a glob, every glob matches a tracked file, the registry equals the workflow files and their jobs, every `ci` / `local` / `builtin` reference resolves, plus the verdict logic, the dispatch gates and an offline replay of the PR #295 failure mode.
 
 ## Flags
 
@@ -92,4 +92,4 @@ Runs on every PR to master/dev, writes the report to the job summary, and posts 
 - Publish-only jobs (`create-release`, `virustotal-scan`, `manual-release.yml`, `beta-release.yml`, `docs-deploy.yml`, `sbom-generation.yml`) and cron jobs cannot be exercised from a PR; a PR that edits them is NEEDS-HUMAN.
 - A job that ran on an older SHA does not count. A PR whose branch moved after a dispatch needs a new run.
 - It trusts the GitHub API's check-run conclusions. A job that exits 0 without testing anything (a fail-open step) is still reported as passing; the coverage matrix records those.
-- `pr-verify.yml` and the map test only fail a PR on a rotted map when the PR touches the skill or a `.ps1`; elsewhere an unmapped new file shows up as NEEDS-HUMAN in the report instead.
+- `pr-verify.yml` and the map test only fail a PR on a rotted map when the PR touches a path that triggers `crossplatform-tests.yml` (the skill, most `vHC/**` source) or a `.ps1`; elsewhere an unmapped new file shows up as NEEDS-HUMAN in the report instead.

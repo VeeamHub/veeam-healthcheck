@@ -7,9 +7,9 @@ A field engineer runs VHC on (or against) a Veeam server: the GUI or `/run` coll
 - `gui-headless` runs the Avalonia.Headless xUnit suite against the real windows. **Drivable here**; see the section below.
 - `gui-e2e` drives the real published exe with FlaUI on a Windows desktop: the lab runner (push or dispatch only) or, before a PR, a Windows host through `vhc-verify.sh winhost --gui` ([windows-host](./windows-host.md)). **Not drivable on macOS/Linux**; see the section below.
 - `gui-launch` opens a real Avalonia window (`/gui` or no arguments).
-- `collect-vbr` runs the VBR PowerShell collection scripts under `vHC/HC_Reporting/Tools/Scripts/HealthCheck/VBR/`.
+- `collect-vbr` runs the VBR PowerShell collection scripts under `vHC/HC_Reporting/Tools/Scripts/HealthCheck/VBR/`. A job, backup or scale-out repository that points at a repository that no longer exists is skipped with a `WARNING` instead of aborting its collector, and is listed in `_BrokenRepositoryReferences.csv` (ObjectType, ObjectName, RepositoryId, Collector; written only when there is one). The report does not read that CSV, so it appears only in the collected `Original\VBR\...` folder.
 - `collect-vb365` runs the VB365 scripts.
-- `collect-remote` uses `/remote /host=<name>` with stored or file-supplied credentials (`/savecreds`, `/credfile=`, `/silent`).
+- `collect-remote` uses `/remote /host=<name>` with stored or file-supplied credentials (`/savecreds`, `/credfile=`, `/silent`). The password reaches the child PowerShell process in the `VHC_CRED_PASSWORD` environment variable (`PsCredentialChannel`), never on its command line; `PasswordNotOnCommandLineTests` (partly `[UnixOnlyFact]`, so it runs here) and the Pester `PasswordEnvironment.Tests.ps1` cover it. Checking real child command lines needs a Windows remote run.
 - `export-pdf` produces a PDF with `/pdf` (DinkToPdf native library, Windows).
 - `export-pptx` produces a PowerPoint with `/pptx` (not available with `/scrub:true`).
 - `credentials-dpapi` stores credentials with Windows DPAPI.
@@ -59,7 +59,7 @@ Does not prove:
 
 ## gui-e2e
 
-`vHC/VhcGuiE2ETests` (`net10.0-windows`, xUnit, FlaUI.UIA3) launches the real published `VeeamHealthCheck.exe` and drives it through UI Automation. CI job: `ci-cd.yaml#gui-e2e` on a `[self-hosted, vbr-13-sql-gui]` runner (a second runner on the VBR 13 box, started from a logged-on desktop rather than as a service), after `integration-test-vbr-13-sql`. It is off until the repository variable `GUI_E2E_ENABLED` is `true`, so dev runs stay green until that runner exists. It runs on push to dev/master or a dispatch, never on a pull_request. The first real runs were done with `vhc-verify.sh winhost --live --gui` on a Windows 11 host (VBR 13, PostgreSQL): 4 of 4 passed once the fixes below were in, so the suite is proven there; the CI job itself has still not run green because its runner is a session-0 service.
+`vHC/VhcGuiE2ETests` (`net10.0-windows7.0`, xUnit, FlaUI.UIA3) launches the real published `VeeamHealthCheck.exe` and drives it through UI Automation. CI job: `ci-cd.yaml#gui-e2e` on a `[self-hosted, vbr-13-sql-gui]` runner (a second runner on the VBR 13 box, started from a logged-on desktop rather than as a service), after `integration-test-vbr-13-sql`. It is off until the repository variable `GUI_E2E_ENABLED` is `true`, so dev runs stay green until that runner exists. It runs on push to dev/master or a dispatch, never on a pull_request. The first real runs were done with `vhc-verify.sh winhost --live --gui` on a Windows 11 host (VBR 13, PostgreSQL): 4 of 4 passed once the fixes below were in, so the suite is proven there; the CI job itself has still not run green because its runner is a session-0 service.
 
 Controls are found by AutomationId. Avalonia's `ControlAutomationPeer.GetAutomationIdCore` returns `AutomationProperties.AutomationId ?? Owner.Name` (checked in 11.3.20), so the `x:Name` values the headless tests use are the ids; no XAML change.
 
