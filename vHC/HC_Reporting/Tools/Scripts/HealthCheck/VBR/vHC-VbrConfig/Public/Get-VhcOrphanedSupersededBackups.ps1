@@ -47,28 +47,6 @@ function Get-VhcOrphanedSupersededBackups {
     $message = "Collecting orphaned and superseded backups..."
     Write-LogFile $message
 
-    # Isolates one restore point's GetStorage() failure to just that point's
-    # contribution to the average/sum below, instead of the whole ObjectId
-    # group: .ApproxSize (what this used to read) is a plain property that
-    # can't throw, but GetStorage().Stats.BackupSize can, and this call sits
-    # inside the per-candidate try/catch a few lines down - an unguarded
-    # throw there discards every ObjectId row in the group, not just the
-    # one point that couldn't be read. Unresolvable storage metadata is
-    # exactly the risk profile "orphaned" implies, so this needs the same
-    # "one bad point shouldn't take down its siblings" treatment the null-
-    # ObjectId guard elsewhere in this function already gets. Returns $null
-    # (excluded below) rather than 0, which would silently understate both
-    # the average and the total.
-    function script:Get-VhciBackupSizeOrNull {
-        param($RestorePoint)
-        try {
-            return $RestorePoint.GetStorage().Stats.BackupSize
-        } catch {
-            Write-LogFile "Could not read backup size for restore point '$($RestorePoint.Name)' (ObjectId $($RestorePoint.ObjectId)): $($_.Exception.Message)" -LogLevel "WARNING"
-            return $null
-        }
-    }
-
     # One pass over a candidate's restore points: converts each usable
     # CreationTimeUtc to UTC exactly once (Kind=Local is converted, Utc and
     # Unspecified are taken as UTC) and tracks the newest usable instant.
@@ -135,15 +113,18 @@ function Get-VhcOrphanedSupersededBackups {
         $Candidates  = @($Cache.CandidateGroups)
         $Scans       = [object[]]::new($Candidates.Count)
         $CandidateParentKeys = [string[]]::new($Candidates.Count)
+        # Each candidate's GetBackup() is read once, here, and reused by the
+        # share pre-pass and the main loop below.
+        $CandidateBackups = [object[]]::new($Candidates.Count)
         $ParentState = @{}
         for ($i = 0; $i -lt $Candidates.Count; $i++) {
             $Points = @($Candidates[$i].RestorePoints)
             if ($Points.Count -eq 0) { continue }
             $Scans[$i] = script:Get-VhciPointTimeScan -Points $Points
+            try { $CandidateBackups[$i] = $Points[0].GetBackup() } catch { $CandidateBackups[$i] = $null }
             if ($Candidates[$i].Reason -ne 'Unresolved') { continue }
 
-            $PreBackup = $null
-            try { $PreBackup = $Points[0].GetBackup() } catch { $PreBackup = $null }
+            $PreBackup = $CandidateBackups[$i]
             if ($null -eq $PreBackup) { continue }
             $PreParent = $null
             try { $PreParent = $PreBackup.GetParentOrThis() } catch { $PreParent = $PreBackup }
@@ -165,15 +146,73 @@ function Get-VhcOrphanedSupersededBackups {
             }
         }
 
+        # Backup file shares (#315). Stats.BackupSize is a whole backup file,
+        # and without per-machine backup files one file holds many VMs, each
+        # with its own row here. Each file is read once and its size split
+        # across the restore points in it, weighted by ApproxSize (an equal
+        # split when no weights are usable), so the rows add up to the file
+        # once. A file a job's active restore points use counts 0: the job's
+        # OnDiskGB already has it, and removing one VM's points frees nothing.
+        # A storage without a usable Id keeps its whole size, as before.
+        # Only candidates the main loop exports take part (a backup that
+        # can't be read, or a tape backup, is skipped there too).
+        # A $null share means the size couldn't be read: it is left out of
+        # the averages and the total rather than counted as 0, which would
+        # understate both. One unreadable point only loses its own share.
+        $ActiveStorageIds = $null
+        if ($Cache.PSObject.Properties['ActiveStorageIds']) { $ActiveStorageIds = $Cache.ActiveStorageIds }
+        $PointShares = [object[]]::new($Candidates.Count)
+        $SharedFiles = @{}
+        for ($i = 0; $i -lt $Candidates.Count; $i++) {
+            $SharePoints = @($Candidates[$i].RestorePoints)
+            $PointShares[$i] = [object[]]::new($SharePoints.Count)
+            $ShareBackup = $CandidateBackups[$i]
+            if ($null -eq $ShareBackup) { continue }
+            $ShareIsTape = $false
+            try { $ShareIsTape = [bool]$ShareBackup.IsTapeBackup } catch { $ShareIsTape = $false }
+            if ($ShareIsTape) { continue }
+            for ($j = 0; $j -lt $SharePoints.Count; $j++) {
+                $SharePoint = $SharePoints[$j]
+                $Storage = $null
+                $Size    = $null
+                try {
+                    $Storage = $SharePoint.GetStorage()
+                    if ($null -ne $Storage) { $Size = $Storage.Stats.BackupSize }
+                } catch {
+                    Write-LogFile "Could not read backup size for restore point '$($SharePoint.Name)' (ObjectId $($SharePoint.ObjectId)): $($_.Exception.Message)" -LogLevel "WARNING"
+                    continue
+                }
+                if ($null -eq $Size) { continue }
+                $Key = Get-VhciStorageKey -Storage $Storage
+                if ($null -eq $Key) { $PointShares[$i][$j] = [double]$Size; continue }
+                if ($null -ne $ActiveStorageIds -and $ActiveStorageIds.Contains($Key)) { $PointShares[$i][$j] = [double]0; continue }
+                if (-not $SharedFiles.ContainsKey($Key)) {
+                    $SharedFiles[$Key] = [PSCustomObject]@{ Size = [double]$Size; Members = [System.Collections.Generic.List[object]]::new() }
+                }
+                $Weight = [double]0
+                try { if ($SharePoint.ApproxSize -gt 0) { $Weight = [double]$SharePoint.ApproxSize } } catch { $Weight = [double]0 }
+                $SharedFiles[$Key].Members.Add([PSCustomObject]@{ Candidate = $i; Point = $j; Weight = $Weight })
+            }
+        }
+        foreach ($File in $SharedFiles.Values) {
+            $WeightSum = [double]0
+            foreach ($Member in $File.Members) { $WeightSum += $Member.Weight }
+            foreach ($Member in $File.Members) {
+                $PointShares[$Member.Candidate][$Member.Point] = if ($WeightSum -gt 0) {
+                    $File.Size * $Member.Weight / $WeightSum
+                } else {
+                    $File.Size / $File.Members.Count
+                }
+            }
+        }
+
         for ($CandidateIndex = 0; $CandidateIndex -lt $Candidates.Count; $CandidateIndex++) {
             $Candidate = $Candidates[$CandidateIndex]
             try {
                 $RestorePoints = @($Candidate.RestorePoints)
                 if ($RestorePoints.Count -eq 0) { continue }
 
-                $Representative = $RestorePoints[0]
-                $Backup = $null
-                try { $Backup = $Representative.GetBackup() } catch { $Backup = $null }
+                $Backup = $CandidateBackups[$CandidateIndex]
                 if ($null -eq $Backup) { continue }
 
                 $ParentOrThis = $null
@@ -274,6 +313,7 @@ function Get-VhcOrphanedSupersededBackups {
                 # key instead of ever calling .ToString() on it.
                 $ByObjectId = @{}
                 $ByObjectIdTimes = @{}
+                $ByObjectIdShares = @{}
                 $NullObjectIdSequence = 0
                 for ($PointIndex = 0; $PointIndex -lt $RestorePoints.Count; $PointIndex++) {
                     $RestorePoint = $RestorePoints[$PointIndex]
@@ -295,9 +335,11 @@ function Get-VhcOrphanedSupersededBackups {
                     if (-not $ByObjectId.ContainsKey($ObjKey)) {
                         $ByObjectId[$ObjKey] = [System.Collections.Generic.List[object]]::new()
                         $ByObjectIdTimes[$ObjKey] = [System.Collections.Generic.List[object]]::new()
+                        $ByObjectIdShares[$ObjKey] = [System.Collections.Generic.List[object]]::new()
                     }
                     $ByObjectId[$ObjKey].Add($RestorePoint)
                     $ByObjectIdTimes[$ObjKey].Add($Scan.Utc[$PointIndex])
+                    $ByObjectIdShares[$ObjKey].Add($PointShares[$CandidateIndex][$PointIndex])
                 }
 
                 foreach ($ObjKey in $ByObjectId.Keys) {
@@ -323,10 +365,19 @@ function Get-VhcOrphanedSupersededBackups {
                     # on-disk/compressed/deduped footprint - VBR console's
                     # "Backup Size" column and "Backup size: X GB (X GB actual)"
                     # total - the same property Get-VhcJob.ps1 already uses for
-                    # OnDiskGB.
-                    $FullSizes      = @($Fulls       | ForEach-Object { Get-VhciBackupSizeOrNull $_ } | Where-Object { $null -ne $_ })
-                    $IncrementSizes = @($Increments  | ForEach-Object { Get-VhciBackupSizeOrNull $_ } | Where-Object { $null -ne $_ })
-                    $AllSizes       = @($ObjectPoints | ForEach-Object { Get-VhciBackupSizeOrNull $_ } | Where-Object { $null -ne $_ })
+                    # OnDiskGB. Each size is this VM's share of its backup file
+                    # (see the share pre-pass above, #315), so a file shared by
+                    # many VMs is counted once across their rows.
+                    $Shares         = $ByObjectIdShares[$ObjKey]
+                    $FullSizes      = [System.Collections.Generic.List[double]]::new()
+                    $IncrementSizes = [System.Collections.Generic.List[double]]::new()
+                    $AllSizes       = [System.Collections.Generic.List[double]]::new()
+                    for ($k = 0; $k -lt $ObjectPoints.Count; $k++) {
+                        if ($null -eq $Shares[$k]) { continue }
+                        $AllSizes.Add($Shares[$k])
+                        if ($ObjectPoints[$k].Type -eq 'Full') { $FullSizes.Add($Shares[$k]) }
+                        elseif ($ObjectPoints[$k].Type -eq 'Increment') { $IncrementSizes.Add($Shares[$k]) }
+                    }
 
                     $AvgFullSize = if ($FullSizes.Count -gt 0) {
                         ($FullSizes | Measure-Object -Average).Average

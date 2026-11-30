@@ -57,7 +57,10 @@ BeforeAll {
             [double]$ApproxSize = 1GB,
             [double]$BackupSize = 1GB,
             $BackupObject,
-            [switch]$ThrowOnGetStorage
+            [switch]$ThrowOnGetStorage,
+            # $null = no usable storage Id, so the point keeps its whole
+            # file's size (the pre-#315 behaviour every older test relies on).
+            $StorageId = $null
         )
         $ThrowOnGetStorageCapture = [bool]$ThrowOnGetStorage
         $rp = [PSCustomObject]@{
@@ -68,11 +71,12 @@ BeforeAll {
             CreationTimeUtc = $CreationTimeUtc
             ApproxSize      = $ApproxSize
             BackupSizeValue = $BackupSize
+            StorageIdValue  = $StorageId
         }
         $rp | Add-Member -MemberType ScriptMethod -Name GetBackup -Value { return $BackupObject }.GetNewClosure()
         $rp | Add-Member -MemberType ScriptMethod -Name GetStorage -Value {
             if ($ThrowOnGetStorageCapture) { throw 'GetStorage failed' }
-            [PSCustomObject]@{ Stats = [PSCustomObject]@{ BackupSize = $this.BackupSizeValue } }
+            [PSCustomObject]@{ Id = $this.StorageIdValue; Stats = [PSCustomObject]@{ BackupSize = $this.BackupSizeValue } }
         }.GetNewClosure()
         return $rp
     }
@@ -128,8 +132,39 @@ BeforeAll {
         Get-VhcOrphanedSupersededBackups @ExtraParams
     }
 
+    # Shared backup files (#315): runs the function over StaleObject
+    # candidates, one per point as Get-VhcJob writes them (one per removed
+    # VM), or all points in one candidate with -OneCandidate (an Unresolved
+    # group holding several VMs). -ActiveStorageIds seeds the files active
+    # job points use; -OldCacheShape leaves that property off entirely.
+    function script:Invoke-SharedProbe {
+        param([object[]]$Points, [object[]]$ActiveStorageIds = @(), [switch]$OldCacheShape, [switch]$OneCandidate)
+        $script:VhcOrphanedSupersededCache = [PSCustomObject]@{
+            SweepRan        = $true
+            CandidateGroups = [System.Collections.Generic.List[object]]::new()
+        }
+        if (-not $OldCacheShape) {
+            $Set = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            foreach ($k in $ActiveStorageIds) { if ($null -ne $k) { [void]$Set.Add($k.ToString()) } }
+            $script:VhcOrphanedSupersededCache | Add-Member -NotePropertyName ActiveStorageIds -NotePropertyValue $Set
+        }
+        if ($OneCandidate) {
+            $script:VhcOrphanedSupersededCache.CandidateGroups.Add([PSCustomObject]@{
+                Reason = 'Unresolved'; CurrentJobId = $null; RestorePoints = @($Points)
+            })
+        } else {
+            foreach ($p in $Points) {
+                $script:VhcOrphanedSupersededCache.CandidateGroups.Add([PSCustomObject]@{
+                    Reason = 'StaleObject'; CurrentJobId = [guid]::NewGuid().ToString(); RestorePoints = @($p)
+                })
+            }
+        }
+        Get-VhcOrphanedSupersededBackups
+    }
+
     $moduleRoot = Split-Path -Parent $PSScriptRoot
     . (Join-Path $moduleRoot 'Public/Write-LogFile.ps1')
+    . (Join-Path $moduleRoot 'Private/Measure-VhciStorageSize.ps1')
     . $PSCommandPath.Replace('.Tests.ps1', '.ps1')
 }
 
@@ -941,5 +976,77 @@ Describe 'Get-VhcOrphanedSupersededBackups' {
         $script:CapturedRows | Should -BeNullOrEmpty
         $script:CapturedMeta | Should -HaveCount 1
         $script:CapturedMeta[0].SweepRan | Should -Be $false
+    }
+
+    Context 'shared backup files (#315)' {
+        It 'splits a shared file across its VMs by source size, so the rows add up to one file' {
+            $b = script:New-FakeBackupObject -Name 'J'
+            $s = [guid]::NewGuid()
+            Invoke-SharedProbe -Points @(
+                (script:New-FakeCandidateRestorePoint -Name 'big'   -Type 'Full' -ApproxSize 100GB -BackupSize 30GB -StorageId $s -BackupObject $b),
+                (script:New-FakeCandidateRestorePoint -Name 'small' -Type 'Full' -ApproxSize 50GB  -BackupSize 30GB -StorageId $s -BackupObject $b))
+            $Big   = $script:CapturedRows | Where-Object ObjectName -eq 'big'
+            $Small = $script:CapturedRows | Where-Object ObjectName -eq 'small'
+            [double]$Big.TotalSizeBytes   | Should -Be 20GB
+            [double]$Small.TotalSizeBytes | Should -Be 10GB
+            [double]$Big.AvgFullSizeBytes | Should -Be 20GB
+        }
+
+        It 'splits a shared file across VMs inside one candidate group too' {
+            $b = script:New-FakeBackupObject -Name 'J'
+            $s = [guid]::NewGuid()
+            Invoke-SharedProbe -OneCandidate -Points @(
+                (script:New-FakeCandidateRestorePoint -Name 'a' -Type 'Increment' -ApproxSize 30GB -BackupSize 12GB -StorageId $s -BackupObject $b),
+                (script:New-FakeCandidateRestorePoint -Name 'b' -Type 'Increment' -ApproxSize 10GB -BackupSize 12GB -StorageId $s -BackupObject $b))
+            [double]($script:CapturedRows | Where-Object ObjectName -eq 'a').TotalSizeBytes          | Should -Be 9GB
+            [double]($script:CapturedRows | Where-Object ObjectName -eq 'b').AvgIncrementalSizeBytes | Should -Be 3GB
+        }
+
+        It 'splits equally when no source sizes are usable' {
+            $b = script:New-FakeBackupObject -Name 'J'
+            $s = [guid]::NewGuid()
+            Invoke-SharedProbe -Points @(
+                (script:New-FakeCandidateRestorePoint -Name 'a' -Type 'Increment' -ApproxSize 0 -BackupSize 8GB -StorageId $s -BackupObject $b),
+                (script:New-FakeCandidateRestorePoint -Name 'b' -Type 'Increment' -ApproxSize 0 -BackupSize 8GB -StorageId $s -BackupObject $b))
+            $script:CapturedRows | Should -HaveCount 2
+            $script:CapturedRows | ForEach-Object { [double]$_.TotalSizeBytes | Should -Be 4GB }
+        }
+
+        It 'counts 0 reclaimable for a file an active job point still uses, but keeps the point counts' {
+            $b = script:New-FakeBackupObject -Name 'J'
+            $s = [guid]::NewGuid()
+            Invoke-SharedProbe -ActiveStorageIds @($s) -Points @(
+                (script:New-FakeCandidateRestorePoint -Name 'held' -Type 'Full' -BackupSize 30GB -StorageId $s -BackupObject $b))
+            $script:CapturedRows | Should -HaveCount 1
+            [double]$script:CapturedRows[0].TotalSizeBytes | Should -Be 0
+            [int]$script:CapturedRows[0].FullCount | Should -Be 1
+        }
+
+        It 'still sizes files when the cache predates ActiveStorageIds' {
+            $b = script:New-FakeBackupObject -Name 'J'
+            Invoke-SharedProbe -OldCacheShape -Points @(
+                (script:New-FakeCandidateRestorePoint -Name 'x' -Type 'Full' -BackupSize 7GB -StorageId ([guid]::NewGuid()) -BackupObject $b))
+            [double]$script:CapturedRows[0].TotalSizeBytes | Should -Be 7GB
+        }
+
+        It 'gives a point without a usable storage Id its whole file, as before' {
+            $b = script:New-FakeBackupObject -Name 'J'
+            Invoke-SharedProbe -Points @(
+                (script:New-FakeCandidateRestorePoint -Name 'a' -Type 'Full' -BackupSize 5GB -BackupObject $b),
+                (script:New-FakeCandidateRestorePoint -Name 'b' -Type 'Full' -BackupSize 5GB -StorageId ([guid]::Empty) -BackupObject $b))
+            $script:CapturedRows | Should -HaveCount 2
+            $script:CapturedRows | ForEach-Object { [double]$_.TotalSizeBytes | Should -Be 5GB }
+        }
+
+        It 'does not give a tape backup''s points a share of a disk file' {
+            $Disk = script:New-FakeBackupObject -Name 'Disk'
+            $Tape = script:New-FakeBackupObject -Name 'Tape' -IsTapeBackup
+            $s = [guid]::NewGuid()
+            Invoke-SharedProbe -Points @(
+                (script:New-FakeCandidateRestorePoint -Name 'disk' -Type 'Full' -ApproxSize 10GB -BackupSize 6GB -StorageId $s -BackupObject $Disk),
+                (script:New-FakeCandidateRestorePoint -Name 'tape' -Type 'Full' -ApproxSize 10GB -BackupSize 6GB -StorageId $s -BackupObject $Tape))
+            $script:CapturedRows | Should -HaveCount 1
+            [double]$script:CapturedRows[0].TotalSizeBytes | Should -Be 6GB
+        }
     }
 }
