@@ -134,6 +134,28 @@ namespace VhcXTests.Functions.Reporting.Html
             Assert.DoesNotContain("requested exports failed", File.ReadAllText(this.logPath));
         }
 
+        [Theory]
+        [MemberData(nameof(Products))]
+        public void Export_CollapsedSectionCards_PdfAndPptxReceiveEveryCardOpen(string product)
+        {
+            const string cardHtml = "<html><body><div class=\"section-card\" id=\"a\"></div><div class=\"section-card open\" id=\"b\"></div></body></html>";
+            string? pdfHtml = null;
+            string? pptxHtml = null;
+            CHtmlExporter exporter = this.NewExporter(
+                pdf: (html, path) => { pdfHtml = html; File.WriteAllText(path, "pdf"); },
+                pptx: (html, path) => { pptxHtml = html; File.WriteAllText(path, "pptx"); });
+
+            int result = product == "VBR" ? exporter.ExportVbrHtml(cardHtml, false) : exporter.ExportHtmlVb365(cardHtml, false);
+
+            Assert.Equal(0, result);
+            foreach (string exported in new[] { pdfHtml, pptxHtml })
+            {
+                Assert.NotNull(exported);
+                Assert.DoesNotContain("class=\"section-card\"", exported);
+                Assert.Contains("class=\"section-card open\" id=\"a\"", exported);
+            }
+        }
+
         private CHtmlExporter NewExporter(Action<string, string> pdf, Action<string, string> pptx) =>
             new CHtmlExporter("TestServer") { PdfConverter = pdf, PptxConverter = pptx };
 

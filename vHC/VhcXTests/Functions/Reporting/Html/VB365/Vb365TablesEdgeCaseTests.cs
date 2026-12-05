@@ -37,14 +37,16 @@ namespace VhcXTests.Functions.Reporting.Html.VB365
         }
 
         [Fact]
-        public void Vb365Permissions_MissingCsv_RendersEmptyTableWithoutThrowing()
+        public void Vb365Permissions_MissingCsv_RendersEmptyStateRowWithoutThrowing()
         {
             using var h = new Vb365ReportHarness();
 
             string html = new CM365Tables().Vb365Permissions();
 
             Assert.Equal(4, Vb365ReportHarness.HeaderCount(html));
-            Assert.Empty(Vb365ReportHarness.Rows(html));
+            var row = Assert.Single(Vb365ReportHarness.Rows(html));
+            Assert.Contains("colspan=\"4\"", row[0]);
+            Assert.Contains("No data available", row[0]);
         }
 
         [Fact]

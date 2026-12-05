@@ -1754,7 +1754,59 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.Exportables
                 }
             }
 
+            string headerName = PageHeaderCompany(htmlContent);
+            if (!string.IsNullOrWhiteSpace(headerName))
+            {
+                return headerName;
+            }
+
             return "Health Check Report";
+        }
+
+        internal static string PageHeaderCompany(string htmlContent)
+        {
+            var match = Regex.Match(htmlContent ?? string.Empty, @"class=""page-header""[^>]*>\s*<h1[^>]*>(.*?)</h1>", RegexOptions.Singleline);
+            if (!match.Success)
+            {
+                return null;
+            }
+
+            string title = Regex.Replace(System.Net.WebUtility.HtmlDecode(Regex.Replace(match.Groups[1].Value, @"<[^>]+>", " ")), @"\s+", " ").Trim();
+            string name = Regex.Replace(title, @"\s*-\s*Infrastructure Health Report$", string.Empty).Trim();
+            return string.IsNullOrWhiteSpace(name) ? null : name;
+        }
+
+        internal static string PageHeaderDate(string htmlContent)
+        {
+            var meta = Regex.Match(htmlContent ?? string.Empty, @"class=""page-header"".*?class=""meta""[^>]*>(.*?)</div>", RegexOptions.Singleline);
+            if (!meta.Success)
+            {
+                return null;
+            }
+
+            string generated = null;
+            string period = null;
+            foreach (Match span in Regex.Matches(meta.Groups[1].Value, @"<span[^>]*>(.*?)</span>", RegexOptions.Singleline))
+            {
+                string text = System.Net.WebUtility.HtmlDecode(span.Groups[1].Value).Trim();
+                if (text.StartsWith("Generated ", StringComparison.Ordinal))
+                {
+                    generated = text.Substring("Generated ".Length).Trim();
+                }
+
+                var days = Regex.Match(text, @"^(\d+) day report$", RegexOptions.IgnoreCase);
+                if (days.Success)
+                {
+                    period = days.Groups[1].Value + " Day Report";
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(generated))
+            {
+                return null;
+            }
+
+            return generated + " | " + (period ?? "Health Check Report");
         }
 
         private string ExtractReportDate(string htmlContent)
@@ -1766,6 +1818,12 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.Exportables
                 string datePart = overlayMatch.Groups[1].Value.Trim();
                 string reportPart = overlayMatch.Groups[2].Value.Trim();
                 return $"{datePart} | {reportPart}";
+            }
+
+            string headerDate = PageHeaderDate(htmlContent);
+            if (!string.IsNullOrWhiteSpace(headerDate))
+            {
+                return headerDate;
             }
 
             // Try from title

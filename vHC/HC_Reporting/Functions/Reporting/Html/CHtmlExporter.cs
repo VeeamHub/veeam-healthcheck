@@ -1,4 +1,4 @@
-﻿// <copyright file="CHtmlExporter.cs" company="adamcongdon.net">
+// <copyright file="CHtmlExporter.cs" company="adamcongdon.net">
 // Copyright (c) 2024 adamcongdon.net. All rights reserved.
 // </copyright>
 
@@ -19,6 +19,11 @@ namespace VeeamHealthCheck.Functions.Reporting.Html
     /// </summary>
         public class CHtmlExporter
         {
+        internal static string OpenSectionCards(string html)
+        {
+            return html?.Replace("class=\"section-card\"", "class=\"section-card open\"");
+        }
+
         private readonly string htmlName = "Veeam Health Check Report";
         private readonly CLogger log = CGlobals.Logger;
 
@@ -185,6 +190,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html
 
             // find all instances of class="collapsible classBtn" and replace with class="collapsible classBtn active"
             htmlShowAll = htmlShowAll.Replace("collapsible classBtn", "collapsible classBtn active");
+            htmlShowAll = OpenSectionCards(htmlShowAll);
 
             // Orphaned & Superseded Backups' per-object detail rows are hidden
             // via the .detail-row CSS class (css.css), not an inline style, so
@@ -240,6 +246,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html
             // Expand all collapsed sections for export
             string htmlShowAll = htmlString.Replace("style=\"display: none\">", "style=\"display: block\">");
             htmlShowAll = htmlShowAll.Replace("collapsible classBtn", "collapsible classBtn active");
+            htmlShowAll = OpenSectionCards(htmlShowAll);
 
             // See the identical fix/comment in ExportHtmlStringToPDF:
             // .detail-row is hidden via a CSS class, not an inline style,

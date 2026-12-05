@@ -81,8 +81,23 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 - [ ] **ISC-22**: **Anti:** The tool never modifies VBR/VB365 configuration. Verified by a before/after `Get-VBR*` baseline diff on a `/run`.
 - [ ] **ISC-23**: **Anti:** Scrubbed job session reports contain no raw identifiers. No file under `vHC-AnonymousReport/JobSessionReports/` contains a real job, VM or server name anywhere in its HTML (heading, rows or free-text columns), and each file's `<h2>` shows the same scrubbed token as its file name.
 
+- [ ] **ISC-24**: The VB365 HTML report uses the VBR report shell: exactly one `<body>`, a `<nav class="sidebar">` whose groups are Overview / Backup Infrastructure / Security / M365 Backups, a `<main class="main">`, a `.page-header` naming "Veeam Backup for Microsoft 365", the `toggleAll()` toolbar, a `<footer>` with the vHC version, and a document that ends with `</body></html>`.
+- [ ] **ISC-24.1**: **Anti:** The VB365 HTML contains no `image-container` banner, no `onclick="test()"`, no `<h1><u>` group titles and no `<table border="1">`.
+- [ ] **ISC-25**: Every VB365 table is a `.section-card` carrying its existing id, and every sidebar `href="#id"` resolves to a `.section-card[id]` in the same document.
+- [ ] **ISC-25.1**: The VB365 Job Statistics, Processing Statistics and Job Sessions cards start collapsed (no `open` class, no separate Show button), and `toggleAll()` opens them.
+- [ ] **ISC-26**: Both HTML reports emit one `.kpi-row` directly after the `.page-header` and before the toolbar, built by the shared `CHtmlFormatting.KpiRow` renderer from data the report already loads. VBR: jobs, protected workloads, session success over the report window, repositories, license use, and security score when compliance data exists. VB365: organizations, backup jobs, job-session success, protected users, license use, repositories.
+- [ ] **ISC-26.1**: A KPI card whose data is missing shows `N/A` with a neutral note, and a failure building a card never stops the report.
+- [ ] **ISC-26.2**: **Anti:** A scrubbed report's KPI row contains no server, organization, job or license-holder name; it is identical to the unscrubbed KPI row.
+- [ ] **ISC-27**: The VBR license KPI sums licensed and used instances across every license row and skips values that are not numbers (falling back to sockets when no instances are licensed), instead of taking the last row.
+- [ ] **ISC-28**: PDF and PPTX export copies open every collapsed `.section-card`, and the PPTX cover reads the organization and date from the `.page-header` when the report has no `text-overlay` banner.
+- [ ] **ISC-29**: verify-vhc `import-vb365`, `ci` and `render` import a copy of `GoldenBaselines/VB365`, assert the VB365 shell, KPI row, core section ids, nav anchors and scrubbed names, and open both reports with the report-smoke `vb365` profile (`VB365_CORE`).
+- [ ] **ISC-29.1**: **Anti:** Tracked `GoldenBaselines` files are byte-identical after every verify-vhc run.
+- [ ] **ISC-30**: **Anti:** The report-shell and KPI work adds no new colour value, no second stylesheet, no dark-mode toggle, and no change under `Tools/Scripts/` or `Functions/Collection/`.
+- [ ] **ISC-31**: `VhcXTests`, `VhcXTests.CrossPlatform` and the headless GUI suite pass, with `Vb365ReportCompilerTests` checking the sidebar groups instead of the old `<h1><u>` titles.
+- [ ] **ISC-32**: The VB365 Repositories KPI card is danger, and counts the repo as needing attention, whenever the Local Repositories table shades that repo's State cell `cell-danger`. Card and table call one shared rule (State contains `Out of Sync` or `Invalid`), so collector strings such as `Out of Sync, Out of Date` and `Invalid: <reason>` turn both red.
+
 - [ ] **ISC-318.1**: VB365 license and certificate expiry shading is the same whatever date format the collecting or reporting machine uses: the collector writes the six expiry dates as invariant `yyyy-MM-dd`, the report still reads CSVs from older builds, and an empty or unreadable expiry date is never shaded as expired.
-- [ ] **ISC-24**: NAS on-disk size in the Job Info table is the same value whichever culture the host uses: a `_nasBackup.csv` written under de-DE (`256,75`) and one written under en-US (`256.75`) both show 256.75 GB when the report runs on the same host, never 25675 and never 0, and an invariant CSV still reads correctly under de-DE.
+- [ ] **ISC-33**: NAS on-disk size in the Job Info table is the same value whichever culture the host uses: a `_nasBackup.csv` written under de-DE (`256,75`) and one written under en-US (`256.75`) both show 256.75 GB when the report runs on the same host, never 25675 and never 0, and an invariant CSV still reads correctly under de-DE.
 
 ## Test Strategy
 
@@ -112,7 +127,21 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 | ISC-22 | integration | before/after VBR config diff | zero deltas attributable to VHC | PowerShell `Get-VBR*` |
 | ISC-23 | unit + integration | `IndividualJobSessionsHelperScrubTests`; on a `/scrub:true` run, grep every `JobSessionReports/*.html` in the anonymous report for each original in `vHC_KeyFile.json` | zero raw names; `<h2>` token equals file name | xUnit + grep |
 | ISC-318.1 | unit | `Vb365ExpiryDateTests` (pins en-NZ, de-DE, en-US); full `VhcXTests` under `LANG=en_NZ.UTF-8` | 0 failed | xUnit |
-| ISC-24 | unit + integration | `JobInfoNasSizeTests` culture cases (de-DE `256,75`, en-US `256.75`, exact on-disk cell) and `CDynamicCsvRecordTests`; `/import` of a pwsh-generated `_nasBackup.csv` under de-DE and en-US | on-disk cell equals 256.75 in the host's format; 0 failed | xUnit + pwsh + grep |
+| ISC-24 | unit + import | `Vb365ReportShellTests`; `vhc-verify.sh import-vb365` | all pass | xUnit + verify-vhc |
+| ISC-24.1 | unit + import | `Vb365ReportShellTests.CompileReport_FixtureData_HasNoLegacyMarkup`; `import-vb365` `hasnt` checks | 0 matches | xUnit + verify-vhc |
+| ISC-25 | unit + browser | `Vb365ReportShellTests` nav-to-card check; `vhc-verify.sh render` with `--profile vb365` | 0 dead links | xUnit + report-smoke |
+| ISC-25.1 | unit + browser | `Vb365ReportShellTests.CompileReport_FixtureData_StatisticsCardsStartCollapsedAndOthersOpen`; report-smoke toggle check | collapsed, toggles work | xUnit + report-smoke |
+| ISC-26 | unit + import | `Vb365ReportShellTests`, `VbrKpiRowReportTests`; `import-report` and `import-vb365` order checks | kpi-row between page-header and toolbar in both | xUnit + verify-vhc |
+| ISC-26.1 | unit | `KpiRowTests.Builders_MissingData_ReturnNotAvailable`, `KpiRowTests.Safe_BuilderThrows_ReturnsNotAvailableCard` | N/A, no throw | xUnit |
+| ISC-26.2 | unit + import | scrubbed-vs-original KPI row tests for both reports; `import-scrub` and `import-vb365 true` name checks | identical row, 0 names | xUnit + verify-vhc |
+| ISC-27 | unit + import | `KpiRowTests.License_MultipleRows_SumsEveryRowInsteadOfTakingTheLast`; `import-report` license value | sum of rows | xUnit + verify-vhc |
+| ISC-28 | unit | `ExportShellTests`; `CHtmlExporterOptionalExportTests.Export_CollapsedSectionCards_PdfAndPptxReceiveEveryCardOpen` (VBR + VB365, through the injected converters) | cards opened in both export paths; cover from page-header | xUnit |
+| ISC-29 | command | `vhc-verify.sh ci` (crossplatform-tests.yml runs `import-vb365` plain and scrubbed, then `render`) | IMPORT-VB365 and RENDER verified | verify-vhc |
+| ISC-29.1 | command | `git diff --quiet -- vHC/HC_Reporting/Tools/GoldenBaselines` inside every import | exit 0 | verify-vhc |
+| ISC-30 | command | `git diff --name-only upstream/dev -- vHC/HC_Reporting/Tools/Scripts vHC/HC_Reporting/Functions/Collection` on the branch | 0 files | git |
+| ISC-31 | command | `vhc-verify.sh tests` | 0 failed | xUnit |
+| ISC-32 | unit + import | `KpiRowTests.Vb365Repositories_CollectorStates_AreDanger`, `KpiRowTests.Vb365Repositories_OutOfDateOnly_StaysGreen`, `Vb365ReportShellTests.CompileReport_FixtureData_RepositoriesCardToneMatchesTableDangerCells` on the golden VB365 fixture | card danger iff the `repos` table has a `cell-danger` State cell; attention count equals that cell count | xUnit |
+| ISC-33 | unit + integration | `JobInfoNasSizeTests` culture cases (de-DE `256,75`, en-US `256.75`, exact on-disk cell) and `CDynamicCsvRecordTests`; `/import` of a pwsh-generated `_nasBackup.csv` under de-DE and en-US | on-disk cell equals 256.75 in the host's format; 0 failed | xUnit + pwsh + grep |
 
 ## Features
 
@@ -123,15 +152,15 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 | Collection — VBR | `Functions/Collection/` + `Tools/Scripts/HealthCheck/VBR/` PowerShell scripts; writes CSV to `C:\temp\vHC\Original\VBR\…`. | ISC-8, ISC-14, ISC-15 | Mode detection | yes |
 | Collection — VB365 | `Functions/Collection/` + `Tools/Scripts/HealthCheck/VB365/`. | ISC-9, ISC-15, ISC-318.1 | Mode detection | yes |
 | Credentials | `CredsWindow/` + `%AppData%\VeeamHealthCheck\creds.json` via DPAPI; `/clearcreds`. | ISC-18, ISC-19 | Entry & arg parsing | yes |
-| Data processing | `Functions/Reporting/CsvHandlers/CCsvReader.cs`, `CCsvParser.cs`, `CDynamicCsvRecord.cs`, `DataFormers/CDataFormer.cs`. | ISC-8, ISC-9, ISC-13, ISC-24 | Collection (either) | no |
-| HTML rendering — VBR | `Functions/Reporting/Html/VBR/CHtmlCompiler.cs` + `VbrTables/`. | ISC-8, ISC-24 | Data processing | yes |
-| HTML rendering — VB365 | `Functions/Reporting/Html/VB365/CVb365HtmlCompiler.cs`. | ISC-9, ISC-318.1 | Data processing | yes |
-| PDF export | DinkToPdf wrapper invoked by `/pdf`. | ISC-10 | HTML rendering | yes |
-| PowerPoint export | HtmlToOpenXml + DocumentFormat.OpenXml; `/pptx`. | ISC-11 | HTML rendering | yes |
-| Scrub mode | `CScrubHandler` — anonymizes IPs, hostnames, credentials, and email From/To. | ISC-12, ISC-20, ISC-23 | HTML rendering | yes |
+| Data processing | `Functions/Reporting/CsvHandlers/CCsvReader.cs`, `CCsvParser.cs`, `CCsvRow.cs`, `CDynamicCsvRecord.cs`, `DataFormers/CDataFormer.cs`. | ISC-8, ISC-9, ISC-13, ISC-33 | Collection (either) | no |
+| HTML rendering — VBR | `Functions/Reporting/Html/VBR/CHtmlCompiler.cs` + `VbrTables/`; KPI row from `CVbrKpiRow`. | ISC-8, ISC-26, ISC-26.1, ISC-27, ISC-33 | Data processing | yes |
+| HTML rendering — VB365 | `Functions/Reporting/Html/VB365/CVb365HtmlCompiler.cs` + `CM365Tables.cs`; same shell as VBR, KPI row from `CVb365KpiRow`. | ISC-9, ISC-24, ISC-24.1, ISC-25, ISC-25.1, ISC-26, ISC-26.1, ISC-30, ISC-32, ISC-318.1 | Data processing | yes |
+| PDF export | DinkToPdf wrapper invoked by `/pdf`. | ISC-10, ISC-28 | HTML rendering | yes |
+| PowerPoint export | HtmlToOpenXml + DocumentFormat.OpenXml; `/pptx`. | ISC-11, ISC-28 | HTML rendering | yes |
+| Scrub mode | `CScrubHandler` — anonymizes IPs, hostnames, credentials, and email From/To. | ISC-12, ISC-20, ISC-23, ISC-26.2 | HTML rendering | yes |
 | Remote execution | `/remote /host=<fqdn>` path through Collection. | ISC-14 | Collection (either) | no |
 | Import mode | `/import:<path>` — bypass collection, render from prior CSV. | ISC-13 | Data processing | yes |
-| CI/CD | `.github/workflows/ci-cd.yaml`, `codeql.yml` — build, .NET tests, Pester tests, CodeQL. | ISC-1, ISC-2, ISC-3, ISC-5, ISC-6 | — | yes |
+| CI/CD | `.github/workflows/ci-cd.yaml`, `codeql.yml`, `crossplatform-tests.yml` — build, .NET tests, Pester tests, CodeQL, verify-vhc. | ISC-1, ISC-2, ISC-3, ISC-5, ISC-6, ISC-29, ISC-29.1, ISC-31 | — | yes |
 | Cross-platform test slice | `vHC/VhcXTests.CrossPlatform/` — portable unit tests for logic that doesn't need the main project's Windows-targeted dependencies. | ISC-4 | — | yes |
 | Documentation site | MkDocs Material at `docs/` deployed to GitHub Pages via CI. | — | — | yes |
 
@@ -146,7 +175,9 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 - **2026-10-21** — **Continuous monitoring is out of scope, with no companion.** The companion monitor integration (its CLI options, GUI tab, bundling step and spec) was removed in #275 (commit 602d2a7d), and its leftover docs were cleared afterwards. VHC stays a point-in-time assessment tool; live monitoring belongs to Veeam ONE.
 - **2026-11-04** — **Per-job session reports join the scrub contract (ISC-23).** Real anonymized output showed the `<h2>` of nearly every `JobSessionReports/*.html` carrying the real job name while the file name and rows were scrubbed. ISC-12 covered only the main report, so the per-job files had no criterion. They now run through the same `FinalizeScrubbedText` pass as the main report.
 - **2026-11-05** — **A name that looks like a token is still a name (ISC-12, ISC-23).** `ScrubItem` used to return any value starting with `<Type>_` unchanged, so a real job named `Job_Nightly` reached every scrubbed report. It now passes through only tokens it issued itself, and never issues a token equal to a registered real name (the final pass would rewrite it).
-- **2026-12-05** — **NAS sizes follow the host's culture, not invariant (ISC-24).** #297 switched the `_nasBackup.csv` size parse to the invariant culture, but the collector's `Export-Csv` writes doubles in the host culture, so a de-DE host's `256,75` became 25675 with no error. The reader now tries the host culture first and falls back to invariant, without thousands separators (the collector never writes them), so both the collector's real output and an invariant CSV read correctly. Making the collector write invariant numbers is a separate follow-up.
+- **2026-12-04** — **VB365 joins the VBR report shell, and both reports open with KPI cards (ISC-24..ISC-31).** The VB365 report still emitted the pre-redesign banner, link-table nav and bordered tables against a stylesheet that no longer styled them. It now uses the VBR sidebar, page header, section cards and footer, and both reports show one row of KPI cards from data they already load. The three large VB365 statistics tables start as collapsed cards. The VB365 license card shows the collected expiry string rather than parsing it, so it does not duplicate the ISC-318.1 parser. The VBR license KPI now sums every license row. License cards show the use percentage as the value and `used / licensed` in the note, and `.kpi-row` uses `repeat(auto-fit, minmax(160px, 1fr))`, so six cards fit one row at 1440 px. report-smoke's `vb365` profile is opt-in because every import also writes an empty VB365 sibling.
+- **2026-12-05** — **The VB365 Repositories card and the Local Repositories table share one danger rule (ISC-32).** Review of #321 found the card matched the State text exactly (`Out of Sync`, `Invalid`), while the collector writes `Out of Sync, Out of Date` and `Invalid: <reason>`, so on the golden fixture the card stayed green while the table showed two danger rows. The table's `Contains` rule now lives in one predicate that both call.
+- **2026-12-05** — **NAS sizes follow the host's culture, not invariant (ISC-33).** #297 switched the `_nasBackup.csv` size parse to the invariant culture, but the collector's `Export-Csv` writes doubles in the host culture, so a de-DE host's `256,75` became 25675 with no error. The reader now tries the host culture first and falls back to invariant, without thousands separators (the collector never writes them), so both the collector's real output and an invariant CSV read correctly. Making the collector write invariant numbers is a separate follow-up.
 - **Source artifacts consulted:** `README.md`, the companion-monitor spec (since deleted), `CLAUDE.md`, `vHC/HC.sln`, top-level `Functions/` subdirectories, last 30 `git log --oneline` commits.
 
 <!-- TODO: run `Skill('ISA', 'interview me on this file')` to author Principles, refine Vision, and audit Criteria against actual lab runs. -->

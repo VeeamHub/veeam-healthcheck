@@ -93,7 +93,7 @@ namespace VhcXTests.Functions.Reporting.Html.VB365
                 "data:[^\"')]*",
                 string.Empty);
 
-        /// <summary>Returns the markup of the div with the given id, up to the next section div.</summary>
+        /// <summary>Returns the markup of the section card with the given id, up to the next section card.</summary>
         public static string Section(string html, string id)
         {
             int start = html.IndexOf($"id=\"{id}\"", StringComparison.Ordinal);
@@ -102,7 +102,7 @@ namespace VhcXTests.Functions.Reporting.Html.VB365
                 return string.Empty;
             }
 
-            int next = html.IndexOf("<div class=", start + 1, StringComparison.Ordinal);
+            int next = html.IndexOf("<div class=\"section-card", start + 1, StringComparison.Ordinal);
             return next < 0 ? html[start..] : html[start..next];
         }
 

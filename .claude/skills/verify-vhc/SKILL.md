@@ -13,12 +13,13 @@ VHC is a Windows utility (Avalonia GUI + CLI). It collects data from a Veeam Bac
 |---|---|---|
 | Solution builds | yes | `build` |
 | CSV parsing + report generation (VBR) | yes | `import-report` |
+| CSV parsing + report generation (VB365) | yes | `import-vb365` |
 | Scrub / anonymize path | yes | `import-scrub` |
 | CSV folder layouts (flat, `VBR/<server>/<ts>`, `Original/VBR`, recursive) | yes | `import-layouts` |
 | The report works when opened in a browser (console, nav, toggles, core sections, screenshots) | yes | `render` |
 | CLI argument parsing, `/help`, bad-input handling | yes | `cli-checks`, [cli-arguments](features/cli-arguments.md) |
 | CLI flags combined with `/import` (`/lite`, `/security`, `/days:N`, `/debug`, `/show:*`, `/pptx`) | yes | `cli-matrix` |
-| xUnit suites (1,408 passed + 30 skipped, and 121 tests) | yes | `tests` |
+| xUnit suites (1,453 passed + 30 skipped, and 121 tests) | yes | `tests` |
 | Avalonia GUI logic and dialogs, headless (22 tests) | yes, headless only | `tests`, [gui-and-collection](features/gui-and-collection.md#gui-headless) |
 | Pester suites, every tracked `*.Tests.ps1` (collector logic with mocked cmdlets, `.github/scripts`) | yes, needs `pwsh` | `pester` (also run by `tests`) |
 | Live collection (PowerShell, SQL, registry, WMI, logs) | **no, needs Windows + VBR/VB365** | [gui-and-collection](features/gui-and-collection.md) |
@@ -38,11 +39,12 @@ One script, repo-relative, executable. Run from anywhere inside the repo:
 .claude/skills/verify-vhc/scripts/vhc-verify.sh doctor              # read-only readiness check
 .claude/skills/verify-vhc/scripts/vhc-verify.sh import-report [ID]  # /import against golden CSVs, assert on HTML + JSON
 .claude/skills/verify-vhc/scripts/vhc-verify.sh import-scrub  [ID]  # same with /scrub:true, assert names are gone
+.claude/skills/verify-vhc/scripts/vhc-verify.sh import-vb365  [ID] [true|false]  # /import against the VB365 golden CSVs, assert the VB365 shell + KPI row
 .claude/skills/verify-vhc/scripts/vhc-verify.sh cli-checks    [ID]  # /help, /bogus, bad /import path: asserts on log lines, exit code, absent output
 .claude/skills/verify-vhc/scripts/vhc-verify.sh cli-matrix    [ID]  # /import + /lite /security /days:N /debug /show:* /scrub:false /pptx, per-flag assertions
 .claude/skills/verify-vhc/scripts/vhc-verify.sh import-layouts [ID] # /import over 6 folder layouts, reports must be identical
-.claude/skills/verify-vhc/scripts/vhc-verify.sh render        [ID]  # open the import output (plain + scrubbed) in a browser via tools/report-smoke; needs bun
-.claude/skills/verify-vhc/scripts/vhc-verify.sh ci            [ID]  # build, import-report, import-scrub (as <ID>-scrub), cli-checks, cli-matrix, import-layouts, render (what CI runs)
+.claude/skills/verify-vhc/scripts/vhc-verify.sh render        [ID]  # open the VBR and VB365 import output (plain + scrubbed) in a browser via tools/report-smoke; needs bun
+.claude/skills/verify-vhc/scripts/vhc-verify.sh ci            [ID]  # build, import-report, import-scrub (as <ID>-scrub), import-vb365 (plain + scrubbed), cli-checks, cli-matrix, import-layouts, render (what CI runs)
 .claude/skills/verify-vhc/scripts/vhc-verify.sh pr <N|branch> [--run] [--dispatch] [--comment]  # verify a PR: did its green checks exercise what it changed? (needs pwsh 7 + gh)
 .claude/skills/verify-vhc/scripts/vhc-verify.sh tests         [ID]  # all three test projects plus pester, logs captured
 .claude/skills/verify-vhc/scripts/vhc-verify.sh pester        [ID]  # every tracked *.Tests.ps1, same discovery as pester-tests.yml; needs pwsh + Pester 5+
@@ -106,7 +108,7 @@ Recipes live in the feature files. The primary one:
 .claude/skills/verify-vhc/scripts/vhc-verify.sh import-report my-run
 ```
 
-It copies the tracked golden CSVs (`vHC/HC_Reporting/Tools/GoldenBaselines/{VBRConfig,NasInfo,SessionReports}`) into `.verify-vhc/scratch/my-run/input`, runs the real CLI against the copy, and asserts the generated report contains rows that exist only in those CSVs (job `Production-VM-Backup`, repository `Linux Hardened Repo`, proxy `PROXY01`, VBR version `12.1.2.172`), that every nav anchor has a section, and that the tracked fixtures are byte-identical afterwards (11 assertions; 12 for `import-scrub`).
+It copies the tracked golden CSVs (`vHC/HC_Reporting/Tools/GoldenBaselines/{VBRConfig,NasInfo,SessionReports}`) into `.verify-vhc/scratch/my-run/input`, runs the real CLI against the copy, and asserts the generated report contains rows that exist only in those CSVs (job `Production-VM-Backup`, repository `Linux Hardened Repo`, proxy `PROXY01`, VBR version `12.1.2.172`), that every nav anchor has a section, that the KPI row sits between the page header and the toolbar, and that the tracked fixtures are byte-identical afterwards (14 assertions; 15 for `import-scrub`).
 
 Drive the real CLI, not test hooks. Do not call internal classes or write a report by hand.
 

@@ -134,10 +134,11 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.Shared
             return this.SectionEndNoTable(string.Empty);
         }
 
-        private string SectionCardStart(string id, string title)
+        public string SectionCardStart(string id, string title, bool defaultOpen = true)
         {
             string firstLetter = string.IsNullOrEmpty(title) ? "?" : title[0].ToString().ToUpper();
-            string s = $"<div class=\"section-card open\" id=\"{id}\">";
+            string openClass = defaultOpen ? " open" : string.Empty;
+            string s = $"<div class=\"section-card{openClass}\" id=\"{id}\">";
             s += $"<div class=\"section-header\" onclick=\"toggleSection(this)\">";
             s += $"<h2><span class=\"icon\" style=\"background:#f0f9ff;color:#0369a1\">{firstLetter}</span> {title}</h2>";
             s += "<span class=\"toggle\">&#8964;</span>";
@@ -582,15 +583,49 @@ Vb365ResourceHandler.HtmlIntroLine5vb365, string.Empty
         /// </summary>
         public string PageHeader(string licenseHolder, int reportDays)
         {
+            return this.PageHeader(licenseHolder, reportDays, "Veeam Backup &amp; Replication");
+        }
+
+        public string PageHeader(string licenseHolder, int reportDays, string productName)
+        {
             string reportDate = DateTime.Now.ToString("MMM d, yyyy");
             return string.Format(@"<div class=""page-header"">
     <h1>{0} - Infrastructure Health Report</h1>
     <div class=""meta"">
-      <span>Veeam Backup &amp; Replication</span>
+      <span>{3}</span>
       <span>{1} day report</span>
       <span>Generated {2}</span>
     </div>
-  </div>", licenseHolder, reportDays, reportDate);
+  </div>", licenseHolder, reportDays, reportDate, productName);
+        }
+
+        public string ReportFooter()
+        {
+            return this.MainContentEnd()
+                + "<footer><a>vHC Version: " + CVersionSetter.GetFileVersion() + "</a></footer>"
+                + "<script type=\"text/javascript\">" + GetEmbeddedCssContent("ReportScript.js") + "</script>"
+                + this.bodyend + this.htmlend;
+        }
+
+        public string KpiRow(System.Collections.Generic.IEnumerable<KpiCard> cards)
+        {
+            var sb = new System.Text.StringBuilder("<div class=\"kpi-row\">");
+            foreach (var card in cards ?? System.Linq.Enumerable.Empty<KpiCard>())
+            {
+                if (card == null)
+                {
+                    continue;
+                }
+
+                sb.Append("<div class=\"kpi-card kpi-card--").Append(card.Tone.ToString().ToLowerInvariant()).Append("\">")
+                    .Append("<div class=\"kpi-content\">")
+                    .Append("<span class=\"kpi-label\">").Append(System.Net.WebUtility.HtmlEncode(card.Label ?? string.Empty)).Append("</span>")
+                    .Append("<span class=\"kpi-value\">").Append(System.Net.WebUtility.HtmlEncode(card.Value ?? string.Empty)).Append("</span>")
+                    .Append("<span class=\"kpi-sub\">").Append(System.Net.WebUtility.HtmlEncode(card.Note ?? string.Empty)).Append("</span>")
+                    .Append("</div></div>");
+            }
+
+            return sb.Append("</div>").ToString();
         }
 
         /// <summary>

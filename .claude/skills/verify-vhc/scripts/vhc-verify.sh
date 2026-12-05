@@ -7,13 +7,16 @@
 #   import-report [ID]    run the CLI in /import mode against the checked-in golden CSVs,
 #                         then assert on the generated HTML/JSON; evidence -> .verify-vhc/evidence/ID/
 #   import-scrub [ID]     same, with /scrub:true; asserts identifying names are ABSENT from the output
+#   import-vb365 [ID] [true|false]  /import of a copy of the VB365 golden CSVs; asserts the VB365 report shell,
+#                         KPI row, core sections and nav anchors (true = scrubbed, names ABSENT); evidence -> .verify-vhc/evidence/ID/
 #   tests [ID]            run the xUnit projects (VhcXTests, CrossPlatform, headless GUI) and pester; evidence -> .verify-vhc/evidence/ID/
 #   pester [ID]           run every tracked *.Tests.ps1 with Pester 5+, discovered the way pester-tests.yml does
 #   cli-checks [ID]       /help, no-action (/bogus) and bad /import path, asserted on log lines, exit code and absent output
 #   cli-matrix [ID]       /import combined with /lite /security /days:N /debug /show:* /pptx /scrub:false; per-flag output/log assertions
 #   import-layouts [ID]   /import over every documented CSV folder layout; asserts byte-identical reports
-#   render [ID]           open the import-report output (plain + scrubbed) in a browser via tools/report-smoke
-#   ci [ID]               build, import-report, import-scrub, cli-checks, cli-matrix, import-layouts, render (what crossplatform-tests.yml runs)
+#   render [ID]           open the import-report and import-vb365 output (plain + scrubbed) in a browser via tools/report-smoke
+#   ci [ID]               build, import-report, import-scrub, import-vb365 (plain + scrubbed), cli-checks, cli-matrix,
+#                         import-layouts, render (what crossplatform-tests.yml runs)
 #   pr <N|branch> [opts]  verify a pull request: did its green checks exercise what it changed? Writes
 #                         .verify-vhc/evidence/pr-N/report.md + report.json; exit 0 only on VERIFIED
 #                         (1 FAILED, 2 NEEDS-RUN, 3 NEEDS-HUMAN). Options: --run (run the missing local checks),
@@ -143,6 +146,22 @@ stage_golden() {
   cp "$FIXTURES"/VBRConfig/*.csv "$FIXTURES"/NasInfo/*.csv "$FIXTURES"/SessionReports/*.csv "$1/"
 }
 
+# VB365 import wants VB365/<server>/<timestamp>/*.csv under the /import root.
+stage_golden_vb365() {
+  mkdir -p "$1/VB365/vb365-golden/20261014"
+  cp "$FIXTURES"/VB365/*.csv "$1/VB365/vb365-golden/20261014/"
+}
+
+# in_order <file> <marker...>: every marker present, first occurrences in the given order.
+in_order() {
+  f="$1"; shift; last=-1
+  for m in "$@"; do
+    pos="$(grep -o -b -F -- "$m" "$f" | head -n 1 | cut -d: -f1)"
+    [ -n "$pos" ] && [ "$pos" -gt "$last" ] || return 1
+    last="$pos"
+  done
+}
+
 # run_cli <logfile> <args...>: run the real CLI in the background with the recorded pid and timeout.
 # Sets RC. VHC_EXPERIMENTS is unset so the default (experiments off) report is what gets checked.
 run_cli() {
@@ -229,6 +248,9 @@ cmd_import_report() {
     has "$html" "Linux Hardened Repo"
     has "$html" "PROXY01"
   fi
+  in_order "$html" 'class="page-header"' 'class="kpi-row"' 'class="toolbar"'; ok_if "kpi-row sits between page-header and toolbar" $?
+  [ "$(grep -o 'class="kpi-row"' "$html" | wc -l | tr -d ' ')" = "1" ]; ok_if "exactly one kpi-row" $?
+  has "$html" '<span class="kpi-label">License Use</span><span class="kpi-value">57%</span><span class="kpi-sub">287 / 500 instances</span>'
   nav_out="$(nav_sections_present "$html")"; nav_rc=$?
   ok_if "every nav href has a section with that id ($nav_out)" "$nav_rc"
   python3 -I -c "import json,sys; d=json.load(open(sys.argv[1])); assert d['Sections'] and 'VhcVersion' in d" "$json"
@@ -242,6 +264,66 @@ cmd_import_report() {
   say "evidence: $ev"
   finish "import-report"
   say "IMPORT-REPORT: verified"
+}
+
+# ---------------------------------------------------------------------------
+# import-vb365: the VB365 report from a copy of the VB365 golden CSVs
+# ---------------------------------------------------------------------------
+cmd_import_vb365() {
+  id="${1:-$(date +%Y%m%d-%H%M%S)-vb365}"
+  scrub="${2:-false}"
+  if [ "$scrub" = "true" ]; then rdir="vHC-AnonymousReport"; else rdir="vHC-Report"; fi
+  ev="$STATE/evidence/$id"
+  in="$STATE/scratch/$id/input"
+  out="$ev/output"
+  mkdir -p "$in" "$out"
+
+  stage_golden_vb365 "$in"
+  say "staged $(ls "$in"/VB365/vb365-golden/20261014 | wc -l | tr -d ' ') VB365 fixture CSVs into $in"
+  say "dotnet $DLL /import=$in /outdir=$out /run /scrub:$scrub (paths relative to repo root)" > "$ev/command.txt"
+  run_cli "$ev/stdout.log" "/import=$ROOT/$in" "/outdir=$ROOT/$out" /run "/scrub:$scrub"
+  echo "$RC" > "$ev/exit_code.txt"
+  say "exit code: $RC (after ${waited}s)"
+  [ "$RC" -eq 0 ] || fail "CLI exited $RC; see $ev/stdout.log"
+
+  html="$(vb365_file "$out/$rdir" html)"
+  [ -n "$html" ] || fail "no VB365 html report under $out/$rdir"
+  say "html: $(wc -c < "$html" | tr -d ' ') bytes"
+
+  check_reset
+  [ "$(grep -o '<body' "$html" | wc -l | tr -d ' ')" = "1" ]; ok_if "exactly one <body>" $?
+  [ "$(tr -d '\r\n ' < "$html" | tail -c 14)" = "</body></html>" ]; ok_if "ends with </body></html>" $?
+  has "$html" '<nav class="sidebar">'
+  has "$html" '<main class="main">'
+  has "$html" 'Veeam Backup for Microsoft 365'
+  has "$html" '<footer><a>vHC Version:'
+  in_order "$html" 'class="page-header"' 'class="kpi-row"' 'class="toolbar"'; ok_if "kpi-row sits between page-header and toolbar" $?
+  for label in Organizations "Backup Jobs" "Job Session Success" "Protected Users" "License Use" Repositories; do
+    has "$html" "<span class=\"kpi-label\">$label</span>"
+  done
+  has "$html" '<span class="kpi-label">License Use</span><span class="kpi-value">86%</span><span class="kpi-sub">4,300 / 5,000 licenses'
+  for legacy in 'image-container' 'onclick="test()"' '<h1><u>' '<table border="1">'; do hasnt "$html" "$legacy"; done
+  for sid in global protstat controller controllerdrives proxies repos objrepo sec orgs jobs jobstats procstats jobsessions; do
+    has "$html" "id=\"$sid\""
+  done
+  for sid in jobstats procstats jobsessions; do has "$html" "<div class=\"section-card\" id=\"$sid\">"; done
+  if [ "$scrub" = "true" ]; then
+    hasnt "$html" "Contoso Holdings Ltd"
+    hasnt "$html" "contoso-m365-prod"
+    hasnt "$html" "Contoso-Prod-Mailbox-Backup"
+    hasnt "$html" "contoso-prx01.contoso.example"
+  else
+    has "$html" "Contoso-Prod-Mailbox-Backup"
+    has "$html" "contoso-prx01.contoso.example"
+  fi
+  nav_out="$(nav_sections_present "$html")"; nav_rc=$?
+  ok_if "every nav href has a section with that id ($nav_out)" "$nav_rc"
+  git diff --quiet -- "$FIXTURES"; ok_if "tracked fixtures untouched" $?
+
+  ( cd "$out" && find . -type f -print0 | xargs -0 shasum -a 256 ) > "$ev/MANIFEST.sha256"
+  say "evidence: $ev"
+  finish "import-vb365"
+  say "IMPORT-VB365: verified"
 }
 
 # ---------------------------------------------------------------------------
@@ -434,6 +516,9 @@ cmd_render() {
   [ -d "$STATE/evidence/$rid/output/vHC-Report" ] || cmd_import_report "$rid" false >/dev/null || fail "import-report failed"
   scrub_id="$rid-scrub"
   [ -d "$STATE/evidence/$scrub_id/output/vHC-AnonymousReport" ] || cmd_import_report "$scrub_id" true >/dev/null || fail "import-scrub failed"
+  v_id="$rid-vb365"; vs_id="$rid-vb365-scrub"
+  [ -d "$STATE/evidence/$v_id/output/vHC-Report" ] || ( cmd_import_vb365 "$v_id" false >/dev/null ) || fail "import-vb365 failed"
+  [ -d "$STATE/evidence/$vs_id/output/vHC-AnonymousReport" ] || ( cmd_import_vb365 "$vs_id" true >/dev/null ) || fail "import-vb365 (scrub) failed"
 
   if [ -z "${REPORT_SMOKE_CHANNEL:-}" ] && [ "$(uname -s)" = "Darwin" ] && [ -d "/Applications/Google Chrome.app" ]; then
     export REPORT_SMOKE_CHANNEL=chrome
@@ -446,8 +531,12 @@ cmd_render() {
   bun tools/report-smoke/smoke.ts --out "$shots" \
     "$STATE/evidence/$rid/output/vHC-Report" "$STATE/evidence/$scrub_id/output/vHC-AnonymousReport" | tee "$STATE/evidence/$rid/render.log"
   rc=$?
+  bun tools/report-smoke/smoke.ts --out "$shots" --profile vb365 \
+    "$(vb365_file "$STATE/evidence/$v_id/output/vHC-Report" html)" \
+    "$(vb365_file "$STATE/evidence/$vs_id/output/vHC-AnonymousReport" html)" | tee -a "$STATE/evidence/$rid/render.log"
+  rc_vb365=$?
   set +o pipefail
-  [ "$rc" -eq 0 ] || fail "report-smoke found problems (see above)"
+  { [ "$rc" -eq 0 ] && [ "$rc_vb365" -eq 0 ]; } || fail "report-smoke found problems (see above)"
   say "screenshots: $shots"
   say "RENDER: verified"
 }
@@ -460,6 +549,8 @@ cmd_ci() {
   cmd_build || exit 1
   ( cmd_import_report "$cid" false ) || exit 1
   ( cmd_import_report "$cid-scrub" true ) || exit 1
+  ( cmd_import_vb365 "$cid-vb365" false ) || exit 1
+  ( cmd_import_vb365 "$cid-vb365-scrub" true ) || exit 1
   ( cmd_cli_checks "$cid" ) || exit 1
   ( cmd_cli_matrix "$cid" ) || exit 1
   ( cmd_import_layouts "$cid" ) || exit 1
@@ -723,6 +814,7 @@ case "${1:-}" in
   doctor) cmd_doctor ;;
   import-report) shift; cmd_import_report "${1:-}" false ;;
   import-scrub) shift; cmd_import_report "${1:-}" true ;;
+  import-vb365) shift; cmd_import_vb365 "${1:-}" "${2:-false}" ;;
   cli-checks) shift; cmd_cli_checks "$@" ;;
   cli-matrix) shift; cmd_cli_matrix "$@" ;;
   import-layouts) shift; cmd_import_layouts "$@" ;;
@@ -733,5 +825,5 @@ case "${1:-}" in
   pr) shift; cmd_pr "$@" ;;
   winhost) shift; cmd_winhost "$@" ;;
   cleanup) shift; cmd_cleanup "$@" ;;
-  *) sed -n '2,31p' "$0"; exit 2 ;;
+  *) sed -n '2,34p' "$0"; exit 2 ;;
 esac
