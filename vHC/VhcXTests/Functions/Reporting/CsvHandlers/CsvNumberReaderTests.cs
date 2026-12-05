@@ -5,11 +5,6 @@ using VeeamHealthCheck.Shared;
 
 namespace VhcXTests.Functions.Reporting.CsvHandlers
 {
-    /// <summary>
-    /// Typed CsvHelper reads (CCsvReader for _Jobs.csv and _SecurityComplianceMeta.csv,
-    /// CCsvValidator for _CollectionManifest.csv) used to parse with the invariant culture and
-    /// thousands separators allowed, so a de-DE "150,25" became 15025 on every report machine.
-    /// </summary>
     [Collection("GlobalState")]
     public sealed class CsvNumberReaderTests : IDisposable
     {

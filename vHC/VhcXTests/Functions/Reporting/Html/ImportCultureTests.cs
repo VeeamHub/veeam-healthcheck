@@ -6,12 +6,6 @@ using VhcXTests.TestData;
 
 namespace VhcXTests.Functions.Reporting.Html;
 
-/// <summary>
-/// /import of a folder collected on a de-DE server (decimal commas in _Jobs.csv OnDiskGB,
-/// _nasBackup.csv sizes and _CollectionManifest.csv durations) on an en-US machine must show
-/// the same values as the same folder collected on an en-US server. The fixtures under
-/// TestData/ImportCulture are the golden VBR CSVs with only the number format changed.
-/// </summary>
 [Collection("GlobalState")]
 public sealed class ImportCultureTests
 {

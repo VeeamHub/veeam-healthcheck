@@ -3,11 +3,6 @@ using VeeamHealthCheck.Functions.Reporting.CsvHandlers;
 
 namespace VhcXTests.Functions.Reporting.CsvHandlers
 {
-    /// <summary>
-    /// CSV cells are written in the collecting machine's culture and read on any other machine,
-    /// so a cell must parse to the same value whatever culture the report machine runs under.
-    /// Every case runs under en-US, en-GB, de-DE and fr-FR.
-    /// </summary>
     public class CsvNumberTests
     {
         public static readonly string[] HostCultures = { "en-US", "en-GB", "de-DE", "fr-FR" };

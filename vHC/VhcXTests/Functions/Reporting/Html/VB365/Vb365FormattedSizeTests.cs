@@ -2,11 +2,6 @@ using System.Globalization;
 
 namespace VhcXTests.Functions.Reporting.Html.VB365
 {
-    /// <summary>
-    /// The VB365 collector writes repository sizes as display strings in its own culture
-    /// ("1.024,000 TB" on de-DE, "1 024,000 TB" on fr-FR, "1,024.000 TB" on en-US). Low free
-    /// space must shade the cell whichever machine collected the CSV and whichever renders it.
-    /// </summary>
     [Collection("GlobalState")]
     public class Vb365FormattedSizeTests
     {
