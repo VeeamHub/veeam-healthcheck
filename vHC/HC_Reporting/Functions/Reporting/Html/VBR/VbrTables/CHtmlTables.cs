@@ -680,7 +680,7 @@ namespace VeeamHealthCheck.Html.VBR
                                             { srcObj = dict[key]; break; }
                                         }
 
-                                        if (srcObj != null && double.TryParse(srcObj.ToString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double val))
+                                        if (srcObj != null && CsvNumber.TryParse(srcObj.ToString(), out double val))
                                             totalSourceGB += val;
                                     }
                                     catch { }

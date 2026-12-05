@@ -69,7 +69,9 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             // file against delete or replace while the reader is alive. Disposing the CsvReader
             // closes the handle.
             var stream = new FileStream(csvToRead, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            return new CsvReader(new StreamReader(stream), this.csvConfig);
+            var reader = new CsvReader(new StreamReader(stream), this.csvConfig);
+            CsvNumberConverter.Register(reader.Context);
+            return reader;
         }
 
         private CsvConfiguration GetCsvConfig()
