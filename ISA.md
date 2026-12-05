@@ -4,10 +4,10 @@ task: "Project ISA — Veeam Health Check (VHC Core)"
 effort: E3
 effort_source: explicit
 phase: observe
-progress: 0/23
+progress: 0/25
 mode: interactive
 started: 2026-05-15T18:30:00Z
-updated: 2026-11-04T00:00:00Z
+updated: 2026-12-05T20:20:00Z
 ---
 
 # Veeam Health Check — Project ISA
@@ -82,6 +82,7 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 - [ ] **ISC-23**: **Anti:** Scrubbed job session reports contain no raw identifiers. No file under `vHC-AnonymousReport/JobSessionReports/` contains a real job, VM or server name anywhere in its HTML (heading, rows or free-text columns), and each file's `<h2>` shows the same scrubbed token as its file name.
 
 - [ ] **ISC-318.1**: VB365 license and certificate expiry shading is the same whatever date format the collecting or reporting machine uses: the collector writes the six expiry dates as invariant `yyyy-MM-dd`, the report still reads CSVs from older builds, and an empty or unreadable expiry date is never shaded as expired.
+- [ ] **ISC-24**: NAS on-disk size in the Job Info table is the same value whichever culture the host uses: a `_nasBackup.csv` written under de-DE (`256,75`) and one written under en-US (`256.75`) both show 256.75 GB when the report runs on the same host, never 25675 and never 0, and an invariant CSV still reads correctly under de-DE.
 
 ## Test Strategy
 
@@ -111,6 +112,7 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 | ISC-22 | integration | before/after VBR config diff | zero deltas attributable to VHC | PowerShell `Get-VBR*` |
 | ISC-23 | unit + integration | `IndividualJobSessionsHelperScrubTests`; on a `/scrub:true` run, grep every `JobSessionReports/*.html` in the anonymous report for each original in `vHC_KeyFile.json` | zero raw names; `<h2>` token equals file name | xUnit + grep |
 | ISC-318.1 | unit | `Vb365ExpiryDateTests` (pins en-NZ, de-DE, en-US); full `VhcXTests` under `LANG=en_NZ.UTF-8` | 0 failed | xUnit |
+| ISC-24 | unit + integration | `JobInfoNasSizeTests` culture cases (de-DE `256,75`, en-US `256.75`, exact on-disk cell) and `CDynamicCsvRecordTests`; `/import` of a pwsh-generated `_nasBackup.csv` under de-DE and en-US | on-disk cell equals 256.75 in the host's format; 0 failed | xUnit + pwsh + grep |
 
 ## Features
 
@@ -121,8 +123,8 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 | Collection — VBR | `Functions/Collection/` + `Tools/Scripts/HealthCheck/VBR/` PowerShell scripts; writes CSV to `C:\temp\vHC\Original\VBR\…`. | ISC-8, ISC-14, ISC-15 | Mode detection | yes |
 | Collection — VB365 | `Functions/Collection/` + `Tools/Scripts/HealthCheck/VB365/`. | ISC-9, ISC-15, ISC-318.1 | Mode detection | yes |
 | Credentials | `CredsWindow/` + `%AppData%\VeeamHealthCheck\creds.json` via DPAPI; `/clearcreds`. | ISC-18, ISC-19 | Entry & arg parsing | yes |
-| Data processing | `Functions/Reporting/CsvHandlers/CCsvReader.cs`, `CCsvParser.cs`, `DataFormers/CDataFormer.cs`. | ISC-8, ISC-9, ISC-13 | Collection (either) | no |
-| HTML rendering — VBR | `Functions/Reporting/Html/VBR/CHtmlCompiler.cs` + `VbrTables/`. | ISC-8 | Data processing | yes |
+| Data processing | `Functions/Reporting/CsvHandlers/CCsvReader.cs`, `CCsvParser.cs`, `CDynamicCsvRecord.cs`, `DataFormers/CDataFormer.cs`. | ISC-8, ISC-9, ISC-13, ISC-24 | Collection (either) | no |
+| HTML rendering — VBR | `Functions/Reporting/Html/VBR/CHtmlCompiler.cs` + `VbrTables/`. | ISC-8, ISC-24 | Data processing | yes |
 | HTML rendering — VB365 | `Functions/Reporting/Html/VB365/CVb365HtmlCompiler.cs`. | ISC-9, ISC-318.1 | Data processing | yes |
 | PDF export | DinkToPdf wrapper invoked by `/pdf`. | ISC-10 | HTML rendering | yes |
 | PowerPoint export | HtmlToOpenXml + DocumentFormat.OpenXml; `/pptx`. | ISC-11 | HTML rendering | yes |
@@ -144,6 +146,7 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 - **2026-10-21** — **Continuous monitoring is out of scope, with no companion.** The companion monitor integration (its CLI options, GUI tab, bundling step and spec) was removed in #275 (commit 602d2a7d), and its leftover docs were cleared afterwards. VHC stays a point-in-time assessment tool; live monitoring belongs to Veeam ONE.
 - **2026-11-04** — **Per-job session reports join the scrub contract (ISC-23).** Real anonymized output showed the `<h2>` of nearly every `JobSessionReports/*.html` carrying the real job name while the file name and rows were scrubbed. ISC-12 covered only the main report, so the per-job files had no criterion. They now run through the same `FinalizeScrubbedText` pass as the main report.
 - **2026-11-05** — **A name that looks like a token is still a name (ISC-12, ISC-23).** `ScrubItem` used to return any value starting with `<Type>_` unchanged, so a real job named `Job_Nightly` reached every scrubbed report. It now passes through only tokens it issued itself, and never issues a token equal to a registered real name (the final pass would rewrite it).
+- **2026-12-05** — **NAS sizes follow the host's culture, not invariant (ISC-24).** #297 switched the `_nasBackup.csv` size parse to the invariant culture, but the collector's `Export-Csv` writes doubles in the host culture, so a de-DE host's `256,75` became 25675 with no error. The reader now tries the host culture first and falls back to invariant, without thousands separators (the collector never writes them), so both the collector's real output and an invariant CSV read correctly. Making the collector write invariant numbers is a separate follow-up.
 - **Source artifacts consulted:** `README.md`, the companion-monitor spec (since deleted), `CLAUDE.md`, `vHC/HC.sln`, top-level `Functions/` subdirectories, last 30 `git log --oneline` commits.
 
 <!-- TODO: run `Skill('ISA', 'interview me on this file')` to author Principles, refine Vision, and audit Criteria against actual lab runs. -->
