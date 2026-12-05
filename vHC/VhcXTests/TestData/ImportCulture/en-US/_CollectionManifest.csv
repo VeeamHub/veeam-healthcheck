@@ -1,0 +1,4 @@
+"Name","Success","DurationSeconds","Error","Timestamp"
+"Get-VhcServer","True","12.5",,"2024-03-02T11:58:01"
+"Get-VhcJob","True","0.03",,"2024-03-02T11:58:13"
+"Get-VhcSessionReport","True","118.47",,"2024-03-02T11:59:44"
