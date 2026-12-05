@@ -32,7 +32,9 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR
 
             this.SCRUB = scrub;
             this.HTMLSTRING = htmlString;
-            
+            this.HTMLSTRING += this.tables.AddKpiRow(scrub);
+            this.HTMLSTRING += this.tables.AddToolbar();
+
             this.log.Info(this.logStart + "Generating LicenseTable...");
             this.LicenseTable();
             this.log.Info(this.logStart + "LicenseTable completed.");

@@ -15,6 +15,12 @@ checksums, and scan results.
 
 ### Added
 
+- KPI cards: both HTML reports open with one row of headline numbers under the page header. VBR shows jobs, protected
+  workloads, session success over the report window, repositories and capacity, license use, and the security score
+  when compliance data exists. VB365 shows organizations, backup jobs, job-session success, protected users, license
+  use and repositories. The VBR license card adds up every license row. The VB365 Repositories card turns red when
+  any local repository is out of sync or invalid, the same rows the Local Repositories table highlights. A card with
+  no data shows N/A; scrubbed reports show the same numbers and no names.
 - `SECURITY.md`: how to report a vulnerability privately, what the tool reads and writes, how releases are
   built, how to verify a download, and the known gaps.
 - VBR Locations: collection now reads the geographic Locations defined in Veeam Backup & Replication
@@ -24,6 +30,13 @@ checksums, and scan results.
   location of its own shows its host's), and a Locations section under Infrastructure lists every location and what is assigned to
   it. Names are anonymized in scrubbed reports. Missing or unreadable location data leaves the column out and never
   stops the report. Read-only.
+
+### Changed
+
+- The VB365 HTML report now uses the same layout as the VBR report: sidebar navigation, page header, collapsible
+  section cards, the Expand / Collapse All toolbar button and footer. Job Statistics, Processing Statistics and Job
+  Sessions start collapsed. PDF and PowerPoint exports open every collapsed card, and the PowerPoint cover reads the
+  organization and date from the page header.
 
 ### Fixed
 
