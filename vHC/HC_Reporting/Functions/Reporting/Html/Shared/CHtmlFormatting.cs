@@ -134,10 +134,11 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.Shared
             return this.SectionEndNoTable(string.Empty);
         }
 
-        private string SectionCardStart(string id, string title)
+        public string SectionCardStart(string id, string title, bool defaultOpen = true)
         {
             string firstLetter = string.IsNullOrEmpty(title) ? "?" : title[0].ToString().ToUpper();
-            string s = $"<div class=\"section-card open\" id=\"{id}\">";
+            string openClass = defaultOpen ? " open" : string.Empty;
+            string s = $"<div class=\"section-card{openClass}\" id=\"{id}\">";
             s += $"<div class=\"section-header\" onclick=\"toggleSection(this)\">";
             s += $"<h2><span class=\"icon\" style=\"background:#f0f9ff;color:#0369a1\">{firstLetter}</span> {title}</h2>";
             s += "<span class=\"toggle\">&#8964;</span>";

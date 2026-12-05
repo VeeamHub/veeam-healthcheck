@@ -56,10 +56,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
 
         public string Globals()
         {
-            string s = "<div class=\"global\" id=\"global\">";
-            s += this.form.CollapsibleButton("Global Configuration");
-            s += "<br>";
-            s += "<table border=\"1\"><tr>";
+            string s = this.form.SectionCardStart("global", "Global Configuration");
+            s += "<table><thead><tr>";
             s += this.form.TableHeader(Vb365ResourceHandler.GlobalColHeadLicStatus, "License Status");
             s += this.form.TableHeader(Vb365ResourceHandler.GlobalColHeadLicExp, "License Expiry");
             s += this.form.TableHeader(Vb365ResourceHandler.GlobalColHeadSupExp, "Support Expiry");
@@ -74,7 +72,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader(Vb365ResourceHandler.GlobalColHeadNotifyEnabled, Vb365ResourceHandler.GlobalNotificationEnabledTT);
             s += this.form.TableHeader(Vb365ResourceHandler.GlobalColHeadNotifyOn, Vb365ResourceHandler.GlobalNotifyOnTT);
             s += this.form.TableHeader(Vb365ResourceHandler.GlobalColHeadAutoUpdate, "Automatic Updates?");
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             try
             {
                 var global = this.csv.GetDynamicVboGlobal();
@@ -153,20 +152,18 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</tr></table>";
+            s += "</tr>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // summary
             // s += _summary.GlobalSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365Proxies()
         {
-            string s = "<div class=\"proxies\" id=\"proxies\">";
-            s += this.form.header2("Proxies");
-            s += "<br>";
-            s += "<table border=\"1\"><tr>";
+            string s = this.form.SectionCardStart("proxies", "Proxies");
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("Proxy Name", string.Empty);
             s += this.form.TableHeader("Description", string.Empty);
             s += this.form.TableHeader("Threads", string.Empty);
@@ -182,7 +179,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("CPUs", Vb365ResourceHandler.proxyTTCPUs);
             s += this.form.TableHeader("Extended Logging?", string.Empty);
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             try
             {
                 var global = this.csv.GetDynamicVboProxies().ToList();
@@ -361,19 +359,16 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.ProxySummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365Repos()
         {
-            string s = "<div class=\"repos\" id=\"repos\">";
-            s += this.form.header2("Repositories");
-            s += "<br>";
-            s += "<table border=\"1\"><tr>";
+            string s = this.form.SectionCardStart("repos", "Repositories");
+            s += "<table><thead><tr>";
             s += this.form.TableHeader(Vb365ResourceHandler.RepoColumn1, Vb365ResourceHandler.RepoColumnTT1);
             s += this.form.TableHeader(Vb365ResourceHandler.RepoColumn2, Vb365ResourceHandler.RepoColumnTT2);
             s += this.form.TableHeader(Vb365ResourceHandler.RepoColumn3, Vb365ResourceHandler.RepoColumnTT3);
@@ -389,7 +384,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader(Vb365ResourceHandler.RepoColumn13, Vb365ResourceHandler.RepoColumnTT13);
             s += this.form.TableHeader(Vb365ResourceHandler.RepoColumn14, Vb365ResourceHandler.RepoColumnTT14);
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             try
             {
                 var global = this.csv.GetDynamicVboRepo().ToList();
@@ -480,19 +476,16 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
            // s += _summary.RepoSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365Rbac()
         {
-            string s = "<div class=\"rbac\" id=\"rbac\">";
-            s += this.form.header2("RBAC Roles Info");
-            s += "<br>";
-            s += "<table border=\"1\"><tr>";
+            string s = this.form.SectionCardStart("rbac", "RBAC Roles Info");
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("Name", string.Empty);
             s += this.form.TableHeader("Description", string.Empty);
             s += this.form.TableHeader("Role Type", string.Empty);
@@ -500,7 +493,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("Selected Items", string.Empty);
             s += this.form.TableHeader("Excluded Items", string.Empty);
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
 
             try
             {
@@ -529,23 +523,21 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.RbacSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365Security()
         {
-            string s = "<div class=\"sec\" id=\"sec\">";
-            s += this.form.header2("Security Info");
-            s += "<br>";
-            s += "<table border=\"1\"><tr>";
+            string s = this.form.SectionCardStart("sec", "Security Info");
+            s += "<table><thead><tr>";
             s += this.form.TableHeader(Vb365ResourceHandler.SecurityTableColumn1, "Win. Firewall Enabled?");
             s += this.form.TableHeader(Vb365ResourceHandler.SecurityTableColumn2, "Internet proxy?");
             s += this.form.TableHeader("RBAC Roles Defined", string.Empty);
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
 
             try
             {
@@ -624,14 +616,16 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
                     s += this.form.TableData(rbacRowsCount.ToString(), string.Empty);
                     s += "</tr>";
 
-                    s += "</table><table border =\"1\"><tr><br/>";
+                    s += "</tbody></table><table><thead><tr>";
                     s += this.form.TableHeader(Vb365ResourceHandler.SecurityTable2Column1, Vb365ResourceHandler.securityTTServices);
                     s += this.form.TableHeader(Vb365ResourceHandler.SecurityTable2Column2, string.Empty);
                     s += this.form.TableHeader(Vb365ResourceHandler.SecurityTable2Column3, Vb365ResourceHandler.securityTTPort);
                     s += this.form.TableHeader(Vb365ResourceHandler.SecurityTable2Column4, Vb365ResourceHandler.securityTTCert);
                     s += this.form.TableHeader(Vb365ResourceHandler.SecurityTable2Column5, string.Empty);
                     s += this.form.TableHeader(Vb365ResourceHandler.SecurityTable2Column6, string.Empty);
-                    s += "</tr><tr>";
+                    s += this.form.TableHeaderEnd();
+                    s += this.form.TableBodyStart();
+                    s += "<tr>";
                     s += this.form.TableData("Server", string.Empty);
                     s += this.form.TableData(string.Empty, string.Empty);// enabled
                     s += this.form.TableData(string.Empty, string.Empty);// port
@@ -675,19 +669,16 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.SecSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365Controllers()
         {
-            string s = "<div class=\"controller\" id=\"controller\">";
-            s += this.form.header2("Backup Server");
-            s += "<br>";
-            s += "<table border=\"1\"><tr>";
+            string s = this.form.SectionCardStart("controller", "Backup Server");
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("VB365 Version", "VB365 Version");
             s += this.form.TableHeader("OS Version", "OS Version");
             s += this.form.TableHeader("RAM", "RAM");
@@ -705,7 +696,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("VM SKU", "VM SKU");
             s += this.form.TableHeader("VM Size", "VM Size");
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             try
             {
                 var global = this.csv.GetDynVboController().ToList();
@@ -855,19 +847,16 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.ControllerSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365ControllerDrives()
         {
-            string s = "<div class=\"controllerdrives\" id=\"controllerdrives\">";
-            s += this.form.header2("Backup Server Disks");
-            s += "<br>";
-            s += "<table border=\"1\"><tr>";
+            string s = this.form.SectionCardStart("controllerdrives", "Backup Server Disks");
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("Friendly Name", "Friendly Name");
             s += this.form.TableHeader("DeviceId", Vb365ResourceHandler.BkpSrvDisksDeviceIdTT);
             s += this.form.TableHeader("Bus Type", "Bus Type");
@@ -880,7 +869,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("Health Status", "Health Status");
             s += this.form.TableHeader("Boot Drive", "Boot Drive");
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             try
             {
                 var global = this.csv.GetDynVboControllerDriver().ToList();
@@ -982,22 +972,19 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.ControllerDrivesSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365JobSessions()
         {
-            string s = "<div class=\"jobsessions\" id=\"jobsessions\">";
-            s += this.form.header2("Job Sessions");
+            string s = this.form.SectionCardStart("jobsessions", "Job Sessions", false);
 
             // s += "<br>";
-            s += this.form.CollapsibleButton("Show Job Sessions");
 
-            s += "<table border=\"1\" style=\"display: none;\"><tr>";
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("Name", "Name");
             s += this.form.TableHeader("Status", "Status");
             s += this.form.TableHeader("Start Time", "Start Time");
@@ -1006,7 +993,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("Avg. Throughput", "Avg. Throughput");
             s += this.form.TableHeader("Log", "Log");
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
 
             try
             {
@@ -1038,21 +1026,18 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.JobSessSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365ProcStats()
         {
-            string s = "<div class=\"procstats\" id=\"procstats\">";
-            s += this.form.header2("Processing Statistics");
+            string s = this.form.SectionCardStart("procstats", "Processing Statistics", false);
 
             // s += "<br>";
-            s += this.form.CollapsibleButton("Show Processing Stats");
-            s += "<table border=\"1\" style=\"display: none;\"><tr>";
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("Name", string.Empty);
             s += this.form.TableHeader("Operation", string.Empty);
             s += this.form.TableHeader("Time (latest)", string.Empty);
@@ -1062,7 +1047,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("Time (Max)", string.Empty);
             s += this.form.TableHeader("Time (90%)", string.Empty);
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             try
             {
                 var global = this.csv.GetDynamicVboProcStat().ToList();
@@ -1092,21 +1078,18 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.JobStatSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365JobStats()
         {
-            string s = "<div class=\"jobstats\" id=\"jobstats\">";
-            s += this.form.header2("Job Statistics");
+            string s = this.form.SectionCardStart("jobstats", "Job Statistics", false);
 
             // s += "<br>";
-            s += this.form.CollapsibleButton("Show Job Stats");
-            s += "<table border=\"1\" style=\"display: none;\"><tr>";
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("Name", "Name");
             s += this.form.TableHeader("Average Duration (hh:mm:ss)", "Average Duration (hh:mm:ss)");
             s += this.form.TableHeader("Max Duration (hh:mm:ss)", "Max Duration (hh:mm:ss)");
@@ -1120,7 +1103,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("Job Avg Throughput", "Job Avg Throughput");
             s += this.form.TableHeader("Job Avg Processing Rate", "Job Avg Processing Rate");
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             try
             {
                 var global = this.csv.GetDynVboJobStats().ToList();
@@ -1151,19 +1135,16 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.JobStatSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365ObjectRepos()
         {
-            string s = "<div class=\"objrepo\" id=\"objrepo\">";
-            s += this.form.header2("Object Storage");
-            s += "<br>";
-            s += "<table border=\"1\"><tr>";
+            string s = this.form.SectionCardStart("objrepo", "Object Storage");
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("Name", "Name");
             s += this.form.TableHeader("Description", "Description");
             s += this.form.TableHeader("Cloud", "Cloud");
@@ -1175,7 +1156,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("Free Space", "Free Space");
             s += this.form.TableHeader("Bound Repo", "Bound Repository");
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             try
             {
                 var global = this.csv.GetDynVboObjRepo().ToList();
@@ -1284,19 +1266,16 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.ObjRepoSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365Orgs()
         {
-            string s = "<div class=\"orgs\" id=\"orgs\">";
-            s += this.form.header2("Organizations");
-            s += "<br>";
-            s += "<table border=\"1\"><tr>";
+            string s = this.form.SectionCardStart("orgs", "Organizations");
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("Friendly Name", "Friendly Name");
             s += this.form.TableHeader("Real Name", "Real Name");
             s += this.form.TableHeader("Type", "Type");
@@ -1311,7 +1290,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("Grant SC Admin", "Grant SC Admin");
             s += this.form.TableHeader("Aux Accounts/Apps", "Aux Accounts/Apps");
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             try
             {
                 var global = this.csv.GetDynVboOrg().ToList();
@@ -1349,25 +1329,23 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.OrgSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365Permissions()
         {
-            string s = "<div class=\"perms\" id=\"perms\">";
-            s += this.form.header2("Permissions Check");
-            s += "<br>";
-            s += "<table border=\"1\"><tr>";
+            string s = this.form.SectionCardStart("perms", "Permissions Check");
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("Type", "Type");
             s += this.form.TableHeader("Organization", "Organization");
             s += this.form.TableHeader("API", "API");
             s += this.form.TableHeader("Permission", "Permission");
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
 
             try
             {
@@ -1399,21 +1377,19 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.PermissionSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365ProtStat()
         {
-            string s = "<div class=\"protstat\" id=\"protstat\">";
-            s += this.form.header2("Unprotected Users");
+            string s = this.form.SectionCardStart("protstat", "Unprotected Users");
 
             // s += CollapsibleButton("Show Protection Statistics");
             // s += "<table border=\"1\" style=\"display: none;\"><tr>";
-            s += "<table border=\"1\"><tr>";
+            s += "<table><thead>";
 
             // s += _form.TableHeader("User", "User");
             // s += _form.TableHeader("E-mail", "E-mail");
@@ -1427,7 +1403,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("Protected Users", string.Empty);
             s += this.form.TableHeader("Unprotected Users", string.Empty);
             s += this.form.TableHeader("Stale Backups", string.Empty);
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             double protectedUsers = 0;
             double notProtectedUsers = 0;
             double stale = 0;
@@ -1489,21 +1466,19 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.ProtStatSummary();
-            s += "</div>";
             return s;
         }
 
         public string Jobs()
         {
-            string s = "<div class=\"jobs\" id=\"jobs\">";
-            s += this.form.header2("Jobs");
+            string s = this.form.SectionCardStart("jobs", "Jobs");
 
             // s += CollapsibleButton("Show Protection Statistics");
             // s += "<table border=\"1\" style=\"display: none;\"><tr>";
-            s += "<table border=\"1\"><tr>";
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("Organization", Vb365ResourceHandler.jobsTTOrganization);
             s += this.form.TableHeader("Name", Vb365ResourceHandler.jobsTTName);
             s += this.form.TableHeader("Description", Vb365ResourceHandler.jobsTTDescription);
@@ -1518,7 +1493,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("Schedule", string.Empty);
             s += this.form.TableHeader("Related Job", Vb365ResourceHandler.jobsTTRelatedJob);
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             try
             {
                 var global = this.csv.GetDynamicVboJobs().ToList();
@@ -1661,10 +1637,9 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             // s += _form.TableData(counter.ToString(), "");
             // s += "</tr>";
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.JobsSummary();
-            s += "</div>";
             return s;
         }
 
