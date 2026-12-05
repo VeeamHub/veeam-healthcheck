@@ -75,9 +75,9 @@ namespace VhcXTests.Functions.Reporting.Html.VB365
         }
 
         [Fact]
-        public void CompileReport_FixtureData_HasTopLevelHeadersInOrder()
+        public void CompileReport_FixtureData_HasSidebarGroupsInOrder()
         {
-            string[] headers = Regex.Matches(this.Content, "<h1><u>(.*?)</u></h1>").Select(m => m.Groups[1].Value).ToArray();
+            string[] headers = Regex.Matches(this.Content, "<div class=\"nav-section-title\">(.*?)</div>").Select(m => m.Groups[1].Value).ToArray();
 
             Assert.Equal(new[] { "Overview", "Backup Infrastructure", "Security", "M365 Backups" }, headers);
         }
