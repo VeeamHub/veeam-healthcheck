@@ -1,4 +1,4 @@
-﻿// Copyright (c) 2021, Adam Congdon <adam.congdon2@gmail.com>
+// Copyright (c) 2021, Adam Congdon <adam.congdon2@gmail.com>
 // MIT License
 using System;
 using System.Linq;
@@ -84,6 +84,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             h += this.form.MainContentStart();
             string licHolder = CGlobals.Scrub ? " " : this.SetLicHolder();
             h += this.form.PageHeader(licHolder, CGlobals.ReportDays, ProductName);
+            h += this.form.KpiRow(CVb365KpiRow.Build(new CCsvParser(CVariables.vb365dir)));
             h += this.form.Toolbar();
             return h;
         }

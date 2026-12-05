@@ -607,6 +607,27 @@ Vb365ResourceHandler.HtmlIntroLine5vb365, string.Empty
                 + this.bodyend + this.htmlend;
         }
 
+        public string KpiRow(System.Collections.Generic.IEnumerable<KpiCard> cards)
+        {
+            var sb = new System.Text.StringBuilder("<div class=\"kpi-row\">");
+            foreach (var card in cards ?? System.Linq.Enumerable.Empty<KpiCard>())
+            {
+                if (card == null)
+                {
+                    continue;
+                }
+
+                sb.Append("<div class=\"kpi-card kpi-card--").Append(card.Tone.ToString().ToLowerInvariant()).Append("\">")
+                    .Append("<div class=\"kpi-content\">")
+                    .Append("<span class=\"kpi-label\">").Append(System.Net.WebUtility.HtmlEncode(card.Label ?? string.Empty)).Append("</span>")
+                    .Append("<span class=\"kpi-value\">").Append(System.Net.WebUtility.HtmlEncode(card.Value ?? string.Empty)).Append("</span>")
+                    .Append("<span class=\"kpi-sub\">").Append(System.Net.WebUtility.HtmlEncode(card.Note ?? string.Empty)).Append("</span>")
+                    .Append("</div></div>");
+            }
+
+            return sb.Append("</div>").ToString();
+        }
+
         /// <summary>
         /// Generates the toolbar with expand/collapse all button.
         /// </summary>
