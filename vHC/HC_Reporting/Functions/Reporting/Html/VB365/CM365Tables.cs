@@ -1,8 +1,10 @@
 ﻿// Copyright (c) 2021, Adam Congdon <adam.congdon2@gmail.com>
 // MIT License
 using System;
+using System.Globalization;
 using System.Linq;
 using VeeamHealthCheck.Functions.Reporting.CsvHandlers;
+using VeeamHealthCheck.Functions.Reporting.DataTypes;
 using VeeamHealthCheck.Functions.Reporting.Html.Shared;
 using VeeamHealthCheck.Resources.Localization.VB365;
 using VeeamHealthCheck.Shared;
@@ -18,6 +20,38 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
 
         public CM365Tables()
         {
+        }
+
+        internal static bool TryParseExpiryDate(string value, out DateTime expiry)
+        {
+            expiry = DateTime.MinValue;
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return false;
+            }
+
+            if (DateTime.TryParseExact(value.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out expiry))
+            {
+                return true;
+            }
+
+            expiry = CDataTypesParser.TryParseDateTime(value, CultureInfo.CurrentCulture);
+            return expiry != DateTime.MinValue;
+        }
+
+        internal static int ExpiryShade(string value, DateTime now)
+        {
+            if (!TryParseExpiryDate(value, out DateTime expiry))
+            {
+                return 0;
+            }
+
+            if (expiry < now)
+            {
+                return 1;
+            }
+
+            return expiry < now.AddDays(60) ? 3 : 0;
         }
 
         public string Globals()
@@ -52,22 +86,13 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
                     decimal.TryParse(gl.LicensesUsed, out decimal licUsed);
                     decimal percentUsed = licUsed / licFor * 100;
 
-                    DateTime.TryParse(gl.LicenseExpiry, out DateTime expireDate);
+                    int licenseExpiryShade = ExpiryShade(gl.LicenseExpiry, DateTime.Now);
 
                     s += this.form.TableData(gl.LicenseStatus, string.Empty);
 
-                    if (expireDate < DateTime.Now)
-                    {
-                        s += this.form.TableData(gl.LicenseExpiry, string.Empty, 1);
-                    }
-                    else if (expireDate < DateTime.Now.AddDays(60))
-                    {
-                        s += this.form.TableData(gl.LicenseExpiry, string.Empty, 3);
-                    }
-                    else
-                    {
-                        s += this.form.TableData(gl.LicenseExpiry, string.Empty);
-                    }
+                    s += licenseExpiryShade == 0
+                        ? this.form.TableData(gl.LicenseExpiry, string.Empty)
+                        : this.form.TableData(gl.LicenseExpiry, string.Empty, licenseExpiryShade);
 
 
                     s += this.form.TableData(gl.SupportExpiry, string.Empty);
@@ -576,70 +601,12 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
                     }
 
 
-                    int serverDateShade = 0;
-                    int apiDateShade = 0;
-                    int tenantDateShade = 0;
-                    int portalDateShade = 0;
-                    int operatorDateShade = 0;
-
-                    DateTime.TryParse(g.ServerCertExpires, out DateTime sCertExpiry);
-                    DateTime.TryParse(g.APICertExpires, out DateTime aCertExpiry);
-                    DateTime.TryParse(g.TenantAuthCertExpires, out DateTime tCertExpiry);
-                    DateTime.TryParse(g.RestorePortalCertExpires, out DateTime pCertExpiry);
-                    DateTime.TryParse(g.OperatorAuthCertExpires, out DateTime oCertExpiry);
-
-                    if (sCertExpiry < DateTime.Now)
-                    {
-                        serverDateShade = 1;
-                    }
-
-
-                    if (sCertExpiry > DateTime.Now && sCertExpiry < DateTime.Now.AddDays(60))
-                    {
-                        serverDateShade |= 3;
-                    }
-
-
-                    if (aCertExpiry < DateTime.Now)
-                    {
-                        apiDateShade = 1;
-                    }
-
-
-                    if (aCertExpiry > DateTime.Now && aCertExpiry < DateTime.Now.AddDays(60))
-                    {
-                        apiDateShade |= 3;
-                    }
-
-                    if (tCertExpiry < DateTime.Now)
-                    {
-                        tenantDateShade = 1;
-                    }
-
-                    if (tCertExpiry > DateTime.Now && tCertExpiry < DateTime.Now.AddDays(60))
-                    {
-                        tenantDateShade |= 3;
-                    }
-
-                    if (pCertExpiry < DateTime.Now)
-                    {
-                        portalDateShade = 1;
-                    }
-
-                    if (pCertExpiry > DateTime.Now && pCertExpiry < DateTime.Now.AddDays(60))
-                    {
-                        portalDateShade |= 3;
-                    }
-
-                    if (oCertExpiry < DateTime.Now)
-                    {
-                        operatorDateShade = 1;
-                    }
-
-                    if (oCertExpiry > DateTime.Now && oCertExpiry < DateTime.Now.AddDays(60))
-                    {
-                        operatorDateShade |= 3;
-                    }
+                    DateTime now = DateTime.Now;
+                    int serverDateShade = ExpiryShade(g.ServerCertExpires, now);
+                    int apiDateShade = ExpiryShade(g.APICertExpires, now);
+                    int tenantDateShade = ExpiryShade(g.TenantAuthCertExpires, now);
+                    int portalDateShade = ExpiryShade(g.RestorePortalCertExpires, now);
+                    int operatorDateShade = ExpiryShade(g.OperatorAuthCertExpires, now);
 
 
                     if (CGlobals.Scrub)
