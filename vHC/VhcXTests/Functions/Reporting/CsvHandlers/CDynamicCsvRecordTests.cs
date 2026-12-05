@@ -73,6 +73,26 @@ namespace VhcXTests.Functions.Reporting.CsvHandlers
             }
         }
 
+        [Theory]
+        [InlineData("de-DE", "256,75", 256.75)]
+        [InlineData("fr-FR", "256,75", 256.75)]
+        [InlineData("en-US", "256.75", 256.75)]
+        [InlineData("de-DE", "1234", 1234)]
+        public void GetDouble_ValueWrittenInHostCulture_ParsesSameValue(string cultureName, string raw, double expected)
+        {
+            var rows = Read("Name,OnDiskGB\nnas1,\"" + raw + "\"\n");
+            CultureInfo previous = CultureInfo.CurrentCulture;
+            CultureInfo.CurrentCulture = new CultureInfo(cultureName);
+            try
+            {
+                Assert.Equal(expected, CDynamicCsvRecord.GetDouble((object)rows[0], "ondiskgb"));
+            }
+            finally
+            {
+                CultureInfo.CurrentCulture = previous;
+            }
+        }
+
         [Fact]
         public void GetString_NullRecordOrNonRecord_ReturnsNull()
         {
