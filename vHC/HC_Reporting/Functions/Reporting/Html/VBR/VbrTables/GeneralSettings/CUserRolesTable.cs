@@ -46,18 +46,14 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.GeneralSetting
                     {
                         s += "<tr>";
 
-                        // CsvHelper's FastDynamicObject implements IDictionary<string, object> and
-                        // PrepareHeaderForMatch lowercases keys. TryGetValue avoids RuntimeBinderException
-                        // when a real-world CSV omits a column (e.g. _UserRoles.csv has no Description column).
-                        var row = (IDictionary<string, object>)item;
-                        string name = row.TryGetValue("name", out var n) ? (string)(n ?? "") : "";
+                        string name = (string)item.name;
                         if (scrub)
                         {
                             name = CGlobals.Scrubber.ScrubItem(name, ScrubItemType.Item);
                         }
 
-                        string role = row.TryGetValue("role", out var r) ? (string)(r ?? "") : ""; // Role is a Veeam-internal enum string, not PII — intentionally not scrubbed
-                        string description = row.TryGetValue("description", out var d) ? (string)(d ?? "") : "";
+                        string role = (string)item.role; // Role is a Veeam-internal enum string, not PII — intentionally not scrubbed
+                        string description = (string)item.description;
                         if (scrub)
                         {
                             description = CGlobals.Scrubber.ScrubItem(description, ScrubItemType.Item);
