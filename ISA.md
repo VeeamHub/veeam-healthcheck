@@ -7,7 +7,7 @@ phase: observe
 progress: 0/25
 mode: interactive
 started: 2026-05-15T18:30:00Z
-updated: 2026-12-05T20:20:00Z
+updated: 2026-12-05T23:45:00Z
 ---
 
 # Veeam Health Check — Project ISA
@@ -97,7 +97,16 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 - [ ] **ISC-32**: The VB365 Repositories KPI card is danger, and counts the repo as needing attention, whenever the Local Repositories table shades that repo's State cell `cell-danger`. Card and table call one shared rule (State contains `Out of Sync` or `Invalid`), so collector strings such as `Out of Sync, Out of Date` and `Invalid: <reason>` turn both red.
 
 - [ ] **ISC-318.1**: VB365 license and certificate expiry shading is the same whatever date format the collecting or reporting machine uses: the collector writes the six expiry dates as invariant `yyyy-MM-dd`, the report still reads CSVs from older builds, and an empty or unreadable expiry date is never shaded as expired.
-- [ ] **ISC-33**: NAS on-disk size in the Job Info table is the same value when the report runs on a machine that uses the same number format as the one that wrote the CSV: a `_nasBackup.csv` written under de-DE (`256,75`) shows 256.75 GB on a de-DE host, and one written under en-US (`256.75`) shows 256.75 GB on an en-US host, never 25675 and never 0, and an invariant CSV still reads correctly under de-DE. A cross-machine read (for example a de-DE CSV imported on an en-US host) can show 0; that known gap is fixed by a follow-up reader PR (try invariant first, then a decimal-comma parse, and never the host culture).
+- [ ] **ISC-33**: NAS on-disk size in the Job Info table is the same value whatever machine wrote the CSV and whatever machine runs the report: a `_nasBackup.csv` written under de-DE (`256,75`) or en-US (`256.75`) shows 256.75 GB on an en-US, en-GB, de-DE or fr-FR report host, never 25675 and never 0, and an invariant CSV still reads correctly.
+- [ ] **ISC-34**: (PR B, collectors) On a de-DE or fr-FR host, every raw numeric cell the VBR, NAS and VB365 collectors write uses `.` for decimals and no grouping (`256.75`, never `256,75`), and every file is comma-delimited.
+- [ ] **ISC-35**: (PR B, collectors) Every DateTime cell the collectors write without an explicit format is `yyyy-MM-dd HH:mm:ss`, on de-DE, fr-FR, en-US and sv-SE hosts. Columns already pinned to `'o'` are unchanged.
+- [ ] **ISC-36**: (PR B, collectors) After a collector entry script returns or throws, the calling thread's `CurrentCulture` and `CurrentUICulture` equal their values before the call.
+- [ ] **ISC-37**: (PR B, collectors) VB365 aggregate columns built from `ConvertData` are the same on de-DE and en-US hosts: 1536 MB and 2048 MB average to 1.750 GB, never 17,500.
+- [ ] **ISC-38**: Raw CSV numbers parse to the same value whatever the report machine's culture: `256.75`, `256,75` and `−256,75` read as 256.75, 256.75 and -256.75 under en-US, de-DE and fr-FR.
+- [ ] **ISC-38.1**: A raw collector cell is read without the host culture and without guessing. One `,` or one `.` is the decimal separator, so `1,234` and `1.234` both read 1.234 (Export-Csv never writes grouping separators). A cell with both `,` and `.`, or with more than one of either, is not a raw number and is not read as one. A formatted VB365 size (`#,##0.000 TB`, `#,##0.00 TB`) is read with the last-separator rule: the last `.` or `,` is the decimal point and every other `.`, `,`, space, no-break space, narrow no-break space or apostrophe between digits is grouping, so `1.234,567 TB`, `1,234.567 TB` and `1 234,567 TB` read 1234.567, and a lone separator before three digits (`1,234 TB`, `1.234 TB`) is the decimal point (1.234), because every collector size format prints two or three decimals.
+- [ ] **ISC-39**: `/import` of an old de-DE-collected folder on an en-US machine shows the same job on-disk and original size, NAS size and manifest duration as the en-US-collected folder: never 0, never 100x.
+- [ ] **ISC-40**: **Anti:** An en-US collection renders the same as before. The golden VBR and VB365 reports are byte-identical before and after.
+- [ ] **ISC-41**: **Anti:** (PR B, collectors) Collectors never change `CurrentUICulture`, so Veeam error text stays in the host's language and `PSInvoker`'s error-text matches keep working.
 
 ## Test Strategy
 
@@ -141,7 +150,16 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 | ISC-30 | command | `git diff --name-only upstream/dev -- vHC/HC_Reporting/Tools/Scripts vHC/HC_Reporting/Functions/Collection` on the branch | 0 files | git |
 | ISC-31 | command | `vhc-verify.sh tests` | 0 failed | xUnit |
 | ISC-32 | unit + import | `KpiRowTests.Vb365Repositories_CollectorStates_AreDanger`, `KpiRowTests.Vb365Repositories_OutOfDateOnly_StaysGreen`, `Vb365ReportShellTests.CompileReport_FixtureData_RepositoriesCardToneMatchesTableDangerCells` on the golden VB365 fixture | card danger iff the `repos` table has a `cell-danger` State cell; attention count equals that cell count | xUnit |
-| ISC-33 | unit + integration | `JobInfoNasSizeTests` culture cases (de-DE `256,75` on a de-DE host, en-US `256.75` on an en-US host, exact on-disk cell) and `CDynamicCsvRecordTests`; `/import` of a pwsh-generated `_nasBackup.csv` under de-DE and en-US on the same host that wrote it | on-disk cell equals 256.75 in the host's format; 0 failed | xUnit + pwsh + grep |
+| ISC-33 | unit + integration | `JobInfoNasSizeTests` cross-machine cases (de-DE `256,75` and en-US `256.75` CSVs on en-US, en-GB, de-DE and fr-FR report hosts, exact on-disk cell) and `CDynamicCsvRecordTests`; the AdvSonnet probe case (de-DE `256,75` read on en-US and en-GB) | on-disk cell parses back to 256.75 in the host's format, never 25675 or 0; 0 failed | xUnit |
+| ISC-34 | unit + integration | (PR B) Pester de-DE/fr-FR byte asserts on Get-NasInfo, Export-VhciCsv; winhost `--culture de-DE` grep `\d,\d` in raw columns | 0 comma decimals, delimiter `,` | Pester + grep |
+| ISC-35 | unit | (PR B) `Export-VhciCsv.Tests.ps1` date cases | exact string match | Pester |
+| ISC-36 | unit | (PR B) Pester in-process run, culture compared before/after, incl. throw path | equal | Pester (pwsh and 5.1) |
+| ISC-37 | unit | (PR B) AST-extracted `ConvertData` under de-DE in invariant scope | avg == 1.75 | Pester |
+| ISC-38 | unit | `CsvNumberTests` matrix under en-US, en-GB, de-DE, fr-FR; `CsvNumberConverterTests` typed `_Jobs.csv` and manifest reads | 0 failed | xUnit |
+| ISC-38.1 | unit | `CsvNumberTests` ambiguous cases (`1,234`, `1.234`, both separators, repeated separators, formatted `1,234 TB`, `1 234,567 TB`) and the premise test that `double.ToString()` never groups | 0 failed | xUnit |
+| ISC-39 | integration | `ImportCultureTests`: golden VBR folder overlaid with the de-DE fixture (`TestData/ImportCulture/de-DE`) vs the en-US fixture, report run under en-US | same job sizes, NAS sizes and manifest duration; 0 failed | xUnit |
+| ISC-40 | regression | golden report tests (`GoldenImportScrubTests`, `Vb365ReportShellTests`, verify-vhc `ci`) and `git diff --quiet` on `GoldenBaselines` | byte-identical | xUnit + verify-vhc |
+| ISC-41 | unit | (PR B) Pester asserts UI culture untouched; existing `PSInvoker` tests | 0 failed | Pester + xUnit |
 
 ## Features
 
@@ -149,17 +167,17 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 |------|-------------|-----------|------------|----------------|
 | Entry & arg parsing | `Startup/EntryPoint.cs`, `Startup/CArgsParser.cs`, `VhcGui.axaml.cs` — routes between GUI and CLI, parses flags. | ISC-7, ISC-15, ISC-16, ISC-17 | — | yes |
 | Mode detection | `CClientFunctions.ModeCheck()` — detects VBR vs VB365 by running processes. | ISC-7 | Entry & arg parsing | yes |
-| Collection — VBR | `Functions/Collection/` + `Tools/Scripts/HealthCheck/VBR/` PowerShell scripts; writes CSV to `C:\temp\vHC\Original\VBR\…`. | ISC-8, ISC-14, ISC-15 | Mode detection | yes |
-| Collection — VB365 | `Functions/Collection/` + `Tools/Scripts/HealthCheck/VB365/`. | ISC-9, ISC-15, ISC-318.1 | Mode detection | yes |
+| Collection — VBR | `Functions/Collection/` + `Tools/Scripts/HealthCheck/VBR/` PowerShell scripts; writes CSV to `C:\temp\vHC\Original\VBR\…`. | ISC-8, ISC-14, ISC-15, ISC-34, ISC-35, ISC-36, ISC-41 | Mode detection | yes |
+| Collection — VB365 | `Functions/Collection/` + `Tools/Scripts/HealthCheck/VB365/`. | ISC-9, ISC-15, ISC-318.1, ISC-34, ISC-35, ISC-36, ISC-37, ISC-41 | Mode detection | yes |
 | Credentials | `CredsWindow/` + `%AppData%\VeeamHealthCheck\creds.json` via DPAPI; `/clearcreds`. | ISC-18, ISC-19 | Entry & arg parsing | yes |
-| Data processing | `Functions/Reporting/CsvHandlers/CCsvReader.cs`, `CCsvParser.cs`, `CCsvRow.cs`, `CDynamicCsvRecord.cs`, `DataFormers/CDataFormer.cs`. | ISC-8, ISC-9, ISC-13, ISC-33 | Collection (either) | no |
+| Data processing | `Functions/Reporting/CsvHandlers/CCsvReader.cs`, `CCsvParser.cs`, `CCsvRow.cs`, `CDynamicCsvRecord.cs`, `DataFormers/CDataFormer.cs`. | ISC-8, ISC-9, ISC-13, ISC-33, ISC-38, ISC-38.1, ISC-39, ISC-40 | Collection (either) | no |
 | HTML rendering — VBR | `Functions/Reporting/Html/VBR/CHtmlCompiler.cs` + `VbrTables/`; KPI row from `CVbrKpiRow`. | ISC-8, ISC-26, ISC-26.1, ISC-27, ISC-33 | Data processing | yes |
 | HTML rendering — VB365 | `Functions/Reporting/Html/VB365/CVb365HtmlCompiler.cs` + `CM365Tables.cs`; same shell as VBR, KPI row from `CVb365KpiRow`. | ISC-9, ISC-24, ISC-24.1, ISC-25, ISC-25.1, ISC-26, ISC-26.1, ISC-30, ISC-32, ISC-318.1 | Data processing | yes |
 | PDF export | DinkToPdf wrapper invoked by `/pdf`. | ISC-10, ISC-28 | HTML rendering | yes |
 | PowerPoint export | HtmlToOpenXml + DocumentFormat.OpenXml; `/pptx`. | ISC-11, ISC-28 | HTML rendering | yes |
 | Scrub mode | `CScrubHandler` — anonymizes IPs, hostnames, credentials, and email From/To. | ISC-12, ISC-20, ISC-23, ISC-26.2 | HTML rendering | yes |
 | Remote execution | `/remote /host=<fqdn>` path through Collection. | ISC-14 | Collection (either) | no |
-| Import mode | `/import:<path>` — bypass collection, render from prior CSV. | ISC-13 | Data processing | yes |
+| Import mode | `/import:<path>` — bypass collection, render from prior CSV. | ISC-13, ISC-39 | Data processing | yes |
 | CI/CD | `.github/workflows/ci-cd.yaml`, `codeql.yml`, `crossplatform-tests.yml` — build, .NET tests, Pester tests, CodeQL, verify-vhc. | ISC-1, ISC-2, ISC-3, ISC-5, ISC-6, ISC-29, ISC-29.1, ISC-31 | — | yes |
 | Cross-platform test slice | `vHC/VhcXTests.CrossPlatform/` — portable unit tests for logic that doesn't need the main project's Windows-targeted dependencies. | ISC-4 | — | yes |
 | Documentation site | MkDocs Material at `docs/` deployed to GitHub Pages via CI. | — | — | yes |
@@ -178,6 +196,7 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 - **2026-12-04** — **VB365 joins the VBR report shell, and both reports open with KPI cards (ISC-24..ISC-31).** The VB365 report still emitted the pre-redesign banner, link-table nav and bordered tables against a stylesheet that no longer styled them. It now uses the VBR sidebar, page header, section cards and footer, and both reports show one row of KPI cards from data they already load. The three large VB365 statistics tables start as collapsed cards. The VB365 license card shows the collected expiry string rather than parsing it, so it does not duplicate the ISC-318.1 parser. The VBR license KPI now sums every license row. License cards show the use percentage as the value and `used / licensed` in the note, and `.kpi-row` uses `repeat(auto-fit, minmax(160px, 1fr))`, so six cards fit one row at 1440 px. report-smoke's `vb365` profile is opt-in because every import also writes an empty VB365 sibling.
 - **2026-12-05** — **The VB365 Repositories card and the Local Repositories table share one danger rule (ISC-32).** Review of #321 found the card matched the State text exactly (`Out of Sync`, `Invalid`), while the collector writes `Out of Sync, Out of Date` and `Invalid: <reason>`, so on the golden fixture the card stayed green while the table showed two danger rows. The table's `Contains` rule now lives in one predicate that both call.
 - **2026-12-05** — **NAS sizes follow the host's culture, not invariant (ISC-33).** #297 switched the `_nasBackup.csv` size parse to the invariant culture, but the collector's `Export-Csv` writes doubles in the host culture, so a de-DE host's `256,75` became 25675 with no error. The reader now tries the host culture first and falls back to invariant, without thousands separators (the collector never writes them), so a CSV written in the host's number format, and an invariant CSV, both read correctly when the report runs on a machine with the same number format that wrote the file. A cross-machine read (for example a de-DE CSV imported on an en-US host) can show 0; that known gap is fixed by a follow-up reader PR (try invariant first, then a decimal-comma parse, and never the host culture).
+- **2026-12-05** — *refined:* **CSV numbers are read culture-free, never with the report host's culture (ISC-33, ISC-38..ISC-40; supersedes the 2026-12-05 "NAS sizes follow the host's culture" entry).** The host-culture-first reader fixed same-machine reads but left a de-DE `256,75` reading 0 on an en-US or en-GB host. Readers now try the invariant culture, then read one `,` as the decimal point, in that order on every host (`CsvNumber`), and the CsvHelper typed reads (`_Jobs.csv`, `_CollectionManifest.csv`, `_SecurityComplianceMeta.csv`) use the same rule through one converter. A raw `1,234` reads 1.234 because Export-Csv stringifies a double without grouping in every culture; a cell with both separators is rejected rather than guessed (ISC-38.1). VB365 display strings use the last-separator rule, since every collector size format prints two or three decimals. Collectors writing invariant numbers (ISC-34..ISC-37, ISC-41) is a separate PR B. Adam approved the build and the non-English report format change on 2026-12-05.
 - **Source artifacts consulted:** `README.md`, the companion-monitor spec (since deleted), `CLAUDE.md`, `vHC/HC.sln`, top-level `Functions/` subdirectories, last 30 `git log --oneline` commits.
 
 <!-- TODO: run `Skill('ISA', 'interview me on this file')` to author Principles, refine Vision, and audit Criteria against actual lab runs. -->
