@@ -81,6 +81,8 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 - [ ] **ISC-22**: **Anti:** The tool never modifies VBR/VB365 configuration. Verified by a before/after `Get-VBR*` baseline diff on a `/run`.
 - [ ] **ISC-23**: **Anti:** Scrubbed job session reports contain no raw identifiers. No file under `vHC-AnonymousReport/JobSessionReports/` contains a real job, VM or server name anywhere in its HTML (heading, rows or free-text columns), and each file's `<h2>` shows the same scrubbed token as its file name.
 
+- [ ] **ISC-318.1**: VB365 license and certificate expiry shading is the same whatever date format the collecting or reporting machine uses: the collector writes the six expiry dates as invariant `yyyy-MM-dd`, the report still reads CSVs from older builds, and an empty or unreadable expiry date is never shaded as expired.
+
 ## Test Strategy
 
 | isc | type | check | threshold | tool |
@@ -108,6 +110,7 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 | ISC-21 | integration | clean `/run` with Process Monitor | no writes outside outdir | Procmon |
 | ISC-22 | integration | before/after VBR config diff | zero deltas attributable to VHC | PowerShell `Get-VBR*` |
 | ISC-23 | unit + integration | `IndividualJobSessionsHelperScrubTests`; on a `/scrub:true` run, grep every `JobSessionReports/*.html` in the anonymous report for each original in `vHC_KeyFile.json` | zero raw names; `<h2>` token equals file name | xUnit + grep |
+| ISC-318.1 | unit | `Vb365ExpiryDateTests` (pins en-NZ, de-DE, en-US); full `VhcXTests` under `LANG=en_NZ.UTF-8` | 0 failed | xUnit |
 
 ## Features
 
@@ -116,11 +119,11 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 | Entry & arg parsing | `Startup/EntryPoint.cs`, `Startup/CArgsParser.cs`, `VhcGui.axaml.cs` — routes between GUI and CLI, parses flags. | ISC-7, ISC-15, ISC-16, ISC-17 | — | yes |
 | Mode detection | `CClientFunctions.ModeCheck()` — detects VBR vs VB365 by running processes. | ISC-7 | Entry & arg parsing | yes |
 | Collection — VBR | `Functions/Collection/` + `Tools/Scripts/HealthCheck/VBR/` PowerShell scripts; writes CSV to `C:\temp\vHC\Original\VBR\…`. | ISC-8, ISC-14, ISC-15 | Mode detection | yes |
-| Collection — VB365 | `Functions/Collection/` + `Tools/Scripts/HealthCheck/VB365/`. | ISC-9, ISC-15 | Mode detection | yes |
+| Collection — VB365 | `Functions/Collection/` + `Tools/Scripts/HealthCheck/VB365/`. | ISC-9, ISC-15, ISC-318.1 | Mode detection | yes |
 | Credentials | `CredsWindow/` + `%AppData%\VeeamHealthCheck\creds.json` via DPAPI; `/clearcreds`. | ISC-18, ISC-19 | Entry & arg parsing | yes |
 | Data processing | `Functions/Reporting/CsvHandlers/CCsvReader.cs`, `CCsvParser.cs`, `DataFormers/CDataFormer.cs`. | ISC-8, ISC-9, ISC-13 | Collection (either) | no |
 | HTML rendering — VBR | `Functions/Reporting/Html/VBR/CHtmlCompiler.cs` + `VbrTables/`. | ISC-8 | Data processing | yes |
-| HTML rendering — VB365 | `Functions/Reporting/Html/VB365/CVb365HtmlCompiler.cs`. | ISC-9 | Data processing | yes |
+| HTML rendering — VB365 | `Functions/Reporting/Html/VB365/CVb365HtmlCompiler.cs`. | ISC-9, ISC-318.1 | Data processing | yes |
 | PDF export | DinkToPdf wrapper invoked by `/pdf`. | ISC-10 | HTML rendering | yes |
 | PowerPoint export | HtmlToOpenXml + DocumentFormat.OpenXml; `/pptx`. | ISC-11 | HTML rendering | yes |
 | Scrub mode | `CScrubHandler` — anonymizes IPs, hostnames, credentials, and email From/To. | ISC-12, ISC-20, ISC-23 | HTML rendering | yes |

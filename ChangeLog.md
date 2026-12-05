@@ -70,6 +70,7 @@ checksums, and scan results.
 - Scrubbed reports no longer keep real names that start like a scrub token (for example a job named `Job_Nightly` or a server named `Server_01`). Only tokens the scrubber issued itself pass through unchanged.
 - Collection no longer loses `_nasBackup.csv`, `_nasBCJ.csv` or the restore-point sizing sweep when a job or backup references a repository that was deleted ("Unable to find repository id"). The broken object is skipped with a warning and everything else is collected; the skipped objects are listed in `_BrokenRepositoryReferences.csv`. The restore-point sweep also skips any single backup it cannot read (for example an encrypted or plug-in backup) with a warning instead of failing as a whole, `_nasBackup.csv` always carries its size columns, and Job Info shows 0 instead of failing when a CSV lacks them.
 - Job Info no longer stops rendering when a NAS backup job has no matching row in `_nasBackup.csv`; the later job sections and the Tape and Entra tables now appear.
+- VB365: the license and certificate expiry dates are now collected as `yyyy-MM-dd`, so their highlight no longer depends on the date format of the machine that collected the data or built the report. A date that can't be read is shown without a highlight instead of as expired; CSVs from older builds still parse. ([#318](https://github.com/VeeamHub/veeam-healthcheck/issues/318))
 
 ### Security
 
