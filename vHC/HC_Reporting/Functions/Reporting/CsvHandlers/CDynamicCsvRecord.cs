@@ -43,6 +43,9 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
         /// <summary>
         /// Returns <paramref name="column"/> parsed as a number, or 0 when the column is
         /// missing, empty or not a number (unknown is shown as 0, as a blank cell always was).
+        /// The collector's Export-Csv writes numbers in the host culture ("256,75" under de-DE), so
+        /// the host culture is tried first and the invariant culture second. Thousands separators
+        /// are not accepted, so "256.75" is never read as 25675 under de-DE.
         /// </summary>
         /// <param name="record">A record from a dynamic CSV read.</param>
         /// <param name="column">The column name.</param>
@@ -50,7 +53,12 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
         internal static double GetDouble(object record, string column)
         {
             string text = GetString(record, column);
-            return double.TryParse(text, NumberStyles.Float | NumberStyles.AllowThousands, CultureInfo.CurrentCulture, out double value) ? value : 0;
+            if (double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out double value))
+            {
+                return value;
+            }
+
+            return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value) ? value : 0;
         }
     }
 }
