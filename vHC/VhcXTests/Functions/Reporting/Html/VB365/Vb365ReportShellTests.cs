@@ -102,6 +102,27 @@ public class Vb365ReportShellTests : IClassFixture<Vb365CompiledReportFixture>
         Assert.Equal(original, scrubbed);
     }
 
+    [Fact]
+    public void CompileReport_FixtureData_RepositoriesCardToneMatchesTableDangerCells()
+    {
+        var doc = this.Doc;
+        var table = doc.QuerySelector("div.section-card#repos table");
+        Assert.NotNull(table);
+        var headers = table!.QuerySelectorAll("thead th").Select(th => th.TextContent.Trim()).ToList();
+        int stateCol = headers.IndexOf(VeeamHealthCheck.Resources.Localization.VB365.Vb365ResourceHandler.RepoColumn8);
+        Assert.True(stateCol >= 0, "State column not found in: " + string.Join(", ", headers));
+        int dangerRows = table.QuerySelectorAll("tbody tr")
+            .Count(tr => tr.Children.ElementAtOrDefault(stateCol)?.ClassList.Contains("cell-danger") == true);
+
+        var card = doc.QuerySelectorAll(".kpi-row .kpi-card")
+            .Single(c => c.QuerySelector(".kpi-label")?.TextContent == "Repositories");
+        string note = card.QuerySelector(".kpi-sub")?.TextContent ?? string.Empty;
+
+        Assert.True(dangerRows > 0, "golden fixture has no danger repo state");
+        Assert.True(card.ClassList.Contains("kpi-card--danger"), "Repositories card is " + card.ClassName + " with " + dangerRows + " danger rows");
+        Assert.EndsWith(dangerRows + " need attention", note);
+    }
+
     private static string KpiRowText(string html) =>
         new HtmlParser().ParseDocument(html).QuerySelector(".kpi-row")?.TextContent ?? throw new Xunit.Sdk.XunitException("no .kpi-row");
 }

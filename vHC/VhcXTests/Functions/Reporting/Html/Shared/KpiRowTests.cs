@@ -130,6 +130,25 @@ public class KpiRowTests
         Assert.Equal(KpiTone.Danger, card.Tone);
         Assert.Contains("1 need attention", card.Note);
     }
+
+    [Fact]
+    public void Vb365Repositories_CollectorStates_AreDanger()
+    {
+        var card = CVb365KpiRow.Repositories(new[] { "Healthy", "Out of Sync, Out of Date", "Invalid: path missing", "Invalid: Repository path is not available" }, 0);
+
+        Assert.Equal("4", card.Value);
+        Assert.Equal(KpiTone.Danger, card.Tone);
+        Assert.EndsWith("3 need attention", card.Note);
+    }
+
+    [Fact]
+    public void Vb365Repositories_OutOfDateOnly_StaysGreen()
+    {
+        var card = CVb365KpiRow.Repositories(new[] { "Healthy", "Out of Date" }, 0);
+
+        Assert.Equal(KpiTone.Green, card.Tone);
+        Assert.DoesNotContain("need attention", card.Note);
+    }
 }
 
 [Trait("Category", "Unit")]
