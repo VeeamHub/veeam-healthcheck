@@ -15,6 +15,10 @@ checksums, and scan results.
 
 ### Added
 
+- KPI cards: both HTML reports open with one row of headline numbers under the page header. VBR shows jobs, protected
+  workloads, session success over the report window, repositories and capacity, license use, and the security score
+  when compliance data exists. VB365 shows organizations, backup jobs, job-session success, protected users, license
+  use and repositories. A card with no data shows N/A; scrubbed reports show the same numbers and no names.
 - `SECURITY.md`: how to report a vulnerability privately, what the tool reads and writes, how releases are
   built, how to verify a download, and the known gaps.
 - VBR Locations: collection now reads the geographic Locations defined in Veeam Backup & Replication
@@ -25,8 +29,16 @@ checksums, and scan results.
   it. Names are anonymized in scrubbed reports. Missing or unreadable location data leaves the column out and never
   stops the report. Read-only.
 
+### Changed
+
+- The VB365 HTML report now uses the same layout as the VBR report: sidebar navigation, page header, collapsible
+  section cards, Expand / Collapse All and footer. Job Statistics, Processing Statistics and Job Sessions start
+  collapsed. PDF and PowerPoint exports open every collapsed card, and the PowerPoint cover reads the organization
+  and date from the page header.
+
 ### Fixed
 
+- The VBR license figure now adds up every license row instead of showing only the last one.
 - Anonymized job session reports (`vHC-AnonymousReport/JobSessionReports/`) no longer show the real job name in their heading. The heading now carries the same token as the file name, per-machine child rows are scrubbed from their real name, and each file goes through the same final scrub pass as the main report.
 - Scrubbed reports no longer keep real names that start like a scrub token (for example a job named `Job_Nightly` or a server named `Server_01`). Only tokens the scrubber issued itself pass through unchanged.
 - Collection no longer loses `_nasBackup.csv`, `_nasBCJ.csv` or the restore-point sizing sweep when a job or backup references a repository that was deleted ("Unable to find repository id"). The broken object is skipped with a warning and everything else is collected; the skipped objects are listed in `_BrokenRepositoryReferences.csv`. The restore-point sweep also skips any single backup it cannot read (for example an encrypted or plug-in backup) with a warning instead of failing as a whole, `_nasBackup.csv` always carries its size columns, and Job Info shows 0 instead of failing when a CSV lacks them.
