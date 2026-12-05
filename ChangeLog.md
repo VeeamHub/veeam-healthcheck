@@ -33,6 +33,7 @@ checksums, and scan results.
 - Job Info no longer stops rendering when a NAS backup job has no matching row in `_nasBackup.csv`; the later job sections and the Tape and Entra tables now appear.
 - VB365: the Local Repositories Free column now shows the real free-space percentage instead of always `0.00 %`.
 - VB365: jobs with no schedule now get the warning highlight in the Jobs table; a case mismatch ("Not Scheduled" vs the collector's "Not scheduled") kept it from ever applying.
+- VB365: the license and certificate expiry dates are now collected as `yyyy-MM-dd`, so their highlight no longer depends on the date format of the machine that collected the data or built the report. A date that can't be read is shown without a highlight instead of as expired; CSVs from older builds still parse. ([#318](https://github.com/VeeamHub/veeam-healthcheck/issues/318))
 
 ### Removed
 
