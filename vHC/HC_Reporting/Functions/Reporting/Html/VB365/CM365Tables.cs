@@ -440,7 +440,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
                     }
 
 
-                    if (g.State.Contains("Out of Sync") || g.State.Contains("Invalid"))
+                    if (CVb365KpiRow.RepoStateIsDanger(g.State))
                     {
                         stateShade = 1;
                     }

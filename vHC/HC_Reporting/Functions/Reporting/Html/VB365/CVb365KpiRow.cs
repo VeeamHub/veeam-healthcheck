@@ -114,9 +114,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
                 return KpiCard.NotAvailable(ReposLabel, "No repositories collected");
             }
 
-            int bad = (localStates ?? new List<string>()).Count(s =>
-                string.Equals(s?.Trim(), "Out of Sync", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(s?.Trim(), "Invalid", StringComparison.OrdinalIgnoreCase));
+            int bad = (localStates ?? new List<string>()).Count(RepoStateIsDanger);
             var tone = bad > 0 ? KpiTone.Danger : KpiTone.Green;
             string note = local + " local · " + objectRepos + " object";
             if (bad > 0)
@@ -125,6 +123,11 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             }
 
             return new KpiCard(ReposLabel, total.ToString("N0", CultureInfo.InvariantCulture), note, tone);
+        }
+
+        internal static bool RepoStateIsDanger(string state)
+        {
+            return state != null && (state.Contains("Out of Sync") || state.Contains("Invalid"));
         }
 
         private static List<object> Rows(IEnumerable<dynamic> rows)
