@@ -582,15 +582,28 @@ Vb365ResourceHandler.HtmlIntroLine5vb365, string.Empty
         /// </summary>
         public string PageHeader(string licenseHolder, int reportDays)
         {
+            return this.PageHeader(licenseHolder, reportDays, "Veeam Backup &amp; Replication");
+        }
+
+        public string PageHeader(string licenseHolder, int reportDays, string productName)
+        {
             string reportDate = DateTime.Now.ToString("MMM d, yyyy");
             return string.Format(@"<div class=""page-header"">
     <h1>{0} - Infrastructure Health Report</h1>
     <div class=""meta"">
-      <span>Veeam Backup &amp; Replication</span>
+      <span>{3}</span>
       <span>{1} day report</span>
       <span>Generated {2}</span>
     </div>
-  </div>", licenseHolder, reportDays, reportDate);
+  </div>", licenseHolder, reportDays, reportDate, productName);
+        }
+
+        public string ReportFooter()
+        {
+            return this.MainContentEnd()
+                + "<footer><a>vHC Version: " + CVersionSetter.GetFileVersion() + "</a></footer>"
+                + "<script type=\"text/javascript\">" + GetEmbeddedCssContent("ReportScript.js") + "</script>"
+                + this.bodyend + this.htmlend;
         }
 
         /// <summary>
