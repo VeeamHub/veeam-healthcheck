@@ -166,7 +166,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return ReadAll<dynamic>(res);
+                return ReadRows(res);
             }
 
 
@@ -179,7 +179,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return ReadAll<dynamic>(res);
+                return ReadRows(res);
             }
 
 
@@ -192,7 +192,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return ReadAll<dynamic>(res);
+                return ReadRows(res);
             }
 
 
@@ -1214,6 +1214,11 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             {
                 return reader.GetRecords<T>().ToList();
             }
+        }
+
+        private static List<dynamic> ReadRows(CsvReader reader)
+        {
+            return ReadAll<dynamic>(reader).Select(row => (dynamic)new CCsvRow(row)).ToList();
         }
 
         private CsvReader VbrFileReader(string file)
