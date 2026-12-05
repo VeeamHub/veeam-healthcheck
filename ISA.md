@@ -94,6 +94,7 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 - [ ] **ISC-29.1**: **Anti:** Tracked `GoldenBaselines` files are byte-identical after every verify-vhc run.
 - [ ] **ISC-30**: **Anti:** The report-shell and KPI work adds no new colour value, no second stylesheet, no dark-mode toggle, and no change under `Tools/Scripts/` or `Functions/Collection/`.
 - [ ] **ISC-31**: `VhcXTests`, `VhcXTests.CrossPlatform` and the headless GUI suite pass, with `Vb365ReportCompilerTests` checking the sidebar groups instead of the old `<h1><u>` titles.
+- [ ] **ISC-32**: The VB365 Repositories KPI card is danger, and counts the repo as needing attention, whenever the Local Repositories table shades that repo's State cell `cell-danger`. Card and table call one shared rule (State contains `Out of Sync` or `Invalid`), so collector strings such as `Out of Sync, Out of Date` and `Invalid: <reason>` turn both red.
 
 - [ ] **ISC-318.1**: VB365 license and certificate expiry shading is the same whatever date format the collecting or reporting machine uses: the collector writes the six expiry dates as invariant `yyyy-MM-dd`, the report still reads CSVs from older builds, and an empty or unreadable expiry date is never shaded as expired.
 
@@ -138,6 +139,7 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 | ISC-29.1 | command | `git diff --quiet -- vHC/HC_Reporting/Tools/GoldenBaselines` inside every import | exit 0 | verify-vhc |
 | ISC-30 | command | `git diff --name-only upstream/dev -- vHC/HC_Reporting/Tools/Scripts vHC/HC_Reporting/Functions/Collection` on the branch | 0 files | git |
 | ISC-31 | command | `vhc-verify.sh tests` | 0 failed | xUnit |
+| ISC-32 | unit + import | `KpiRowTests.Vb365Repositories_CollectorStates_AreDanger`, `KpiRowTests.Vb365Repositories_OutOfDateOnly_StaysGreen`, `Vb365ReportShellTests.CompileReport_FixtureData_RepositoriesCardToneMatchesTableDangerCells` on the golden VB365 fixture | card danger iff the `repos` table has a `cell-danger` State cell; attention count equals that cell count | xUnit |
 
 ## Features
 
@@ -150,7 +152,7 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 | Credentials | `CredsWindow/` + `%AppData%\VeeamHealthCheck\creds.json` via DPAPI; `/clearcreds`. | ISC-18, ISC-19 | Entry & arg parsing | yes |
 | Data processing | `Functions/Reporting/CsvHandlers/CCsvReader.cs`, `CCsvParser.cs`, `DataFormers/CDataFormer.cs`. | ISC-8, ISC-9, ISC-13 | Collection (either) | no |
 | HTML rendering — VBR | `Functions/Reporting/Html/VBR/CHtmlCompiler.cs` + `VbrTables/`; KPI row from `CVbrKpiRow`. | ISC-8, ISC-26, ISC-26.1, ISC-27 | Data processing | yes |
-| HTML rendering — VB365 | `Functions/Reporting/Html/VB365/CVb365HtmlCompiler.cs` + `CM365Tables.cs`; same shell as VBR, KPI row from `CVb365KpiRow`. | ISC-9, ISC-24, ISC-24.1, ISC-25, ISC-25.1, ISC-26, ISC-26.1, ISC-30, ISC-318.1 | Data processing | yes |
+| HTML rendering — VB365 | `Functions/Reporting/Html/VB365/CVb365HtmlCompiler.cs` + `CM365Tables.cs`; same shell as VBR, KPI row from `CVb365KpiRow`. | ISC-9, ISC-24, ISC-24.1, ISC-25, ISC-25.1, ISC-26, ISC-26.1, ISC-30, ISC-32, ISC-318.1 | Data processing | yes |
 | PDF export | DinkToPdf wrapper invoked by `/pdf`. | ISC-10, ISC-28 | HTML rendering | yes |
 | PowerPoint export | HtmlToOpenXml + DocumentFormat.OpenXml; `/pptx`. | ISC-11, ISC-28 | HTML rendering | yes |
 | Scrub mode | `CScrubHandler` — anonymizes IPs, hostnames, credentials, and email From/To. | ISC-12, ISC-20, ISC-23, ISC-26.2 | HTML rendering | yes |
@@ -172,6 +174,7 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 - **2026-11-04** — **Per-job session reports join the scrub contract (ISC-23).** Real anonymized output showed the `<h2>` of nearly every `JobSessionReports/*.html` carrying the real job name while the file name and rows were scrubbed. ISC-12 covered only the main report, so the per-job files had no criterion. They now run through the same `FinalizeScrubbedText` pass as the main report.
 - **2026-11-05** — **A name that looks like a token is still a name (ISC-12, ISC-23).** `ScrubItem` used to return any value starting with `<Type>_` unchanged, so a real job named `Job_Nightly` reached every scrubbed report. It now passes through only tokens it issued itself, and never issues a token equal to a registered real name (the final pass would rewrite it).
 - **2026-12-04** — **VB365 joins the VBR report shell, and both reports open with KPI cards (ISC-24..ISC-31).** The VB365 report still emitted the pre-redesign banner, link-table nav and bordered tables against a stylesheet that no longer styled them. It now uses the VBR sidebar, page header, section cards and footer, and both reports show one row of KPI cards from data they already load. The three large VB365 statistics tables start as collapsed cards. The VB365 license card shows the collected expiry string rather than parsing it, so it does not duplicate the ISC-318.1 parser. The VBR license KPI now sums every license row. License cards show the use percentage as the value and `used / licensed` in the note, and `.kpi-row` uses `repeat(auto-fit, minmax(160px, 1fr))`, so six cards fit one row at 1440 px. report-smoke's `vb365` profile is opt-in because every import also writes an empty VB365 sibling.
+- **2026-12-05** — **The VB365 Repositories card and the Local Repositories table share one danger rule (ISC-32).** Review of #321 found the card matched the State text exactly (`Out of Sync`, `Invalid`), while the collector writes `Out of Sync, Out of Date` and `Invalid: <reason>`, so on the golden fixture the card stayed green while the table showed two danger rows. The table's `Contains` rule now lives in one predicate that both call.
 - **Source artifacts consulted:** `README.md`, the companion-monitor spec (since deleted), `CLAUDE.md`, `vHC/HC.sln`, top-level `Functions/` subdirectories, last 30 `git log --oneline` commits.
 
 <!-- TODO: run `Skill('ISA', 'interview me on this file')` to author Principles, refine Vision, and audit Criteria against actual lab runs. -->
