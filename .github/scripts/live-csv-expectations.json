@@ -310,7 +310,7 @@
         "Platform",
         "Note"
       ],
-      "reader": "CMalwareExcludedItem (CMalwareObject.cs:59-72) reads Id, Name, Platform and Note by position ([Index(0..3)]) via CCsvParser.MalwareExclusions(); CMalwareTable.cs:144,168,172 render Name and Platform. All four are required because a missing one shifts the others. Get-VBRMalwareDetectionExclusion (Get-VhcMalwareDetection.ps1:28) writes VBRMalwareDetectionExclusion: Id,Name,Platform,Note,ExcludedPaths,ExcludedActivities,AutoScanDisabled,ExcludeEntireObject (reflected on VBR 13.2.0.193); the old golden columns Path, ExclusionType, CreatedBy, CreationTime and Description never existed (vbr-2 run 47590962561 failed on them)."
+      "reader": "CMalwareExcludedItem (CMalwareObject.cs:59-72) reads Id, Name, Platform and Note by position ([Index(0..3)]) via CCsvParser.MalwareExclusions(), read at CMalwareTable.cs:144; Name and Platform are rendered at CMalwareTable.cs:171-172. A missing Id, Name or Platform shifts the rendered columns; Note is not rendered but is the reader's fourth mapped column, so it is required to catch a change to the cmdlet's shape. The check matches names, not positions, so a column inserted ahead of Note would still pass. Get-VBRMalwareDetectionExclusion (Get-VhcMalwareDetection.ps1:28) writes VBRMalwareDetectionExclusion: Id,Name,Platform,Note,ExcludedPaths,ExcludedActivities,AutoScanDisabled,ExcludeEntireObject (reflected on VBR 13.2.0.193); the old golden columns Path, ExclusionType, CreatedBy, CreationTime and Description never existed (vbr-2 run 47590962561 failed on them)."
     }
   },
   "emptyFileOk": {

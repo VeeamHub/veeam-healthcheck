@@ -609,7 +609,7 @@ Describe 'CsvOutputs' {
         $r.Exit | Should -Be 0
     }
 
-    It 'fails a malware_exclusions header without the <Column> column the report reads' -ForEach @(
+    It 'fails a malware_exclusions header without the <Column> column the reader maps' -ForEach @(
         @{ Column = 'Id' }, @{ Column = 'Name' }, @{ Column = 'Platform' }, @{ Column = 'Note' }
     ) {
         $fx = New-CsvOutputsRoot
