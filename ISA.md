@@ -7,7 +7,7 @@ phase: observe
 progress: 0/25
 mode: interactive
 started: 2026-05-15T18:30:00Z
-updated: 2026-12-05T23:45:00Z
+updated: 2026-12-06T03:40:00Z
 ---
 
 # Veeam Health Check — Project ISA
@@ -108,6 +108,13 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 - [ ] **ISC-39**: `/import` of an old de-DE-collected folder on an en-US machine shows the same job on-disk and original size, NAS size and manifest duration as the en-US-collected folder: never 0, never 100x.
 - [ ] **ISC-40**: **Anti:** An en-US collection renders the same as before. The golden VBR and VB365 reports are byte-identical before and after.
 - [ ] **ISC-41**: **Anti:** (PR B, collectors) Collectors never change `CurrentUICulture`, so Veeam error text stays in the host's language and `PSInvoker`'s error-text matches keep working.
+- [ ] **ISC-46**: `Get-VhciNasJob` runs each NAS listing (`Get-VBRUnstructuredBackupJob`, `Get-VBRUnstructuredBackup`, and the NAS backup copy job listing) in its own failure scope. A failure in one of them that is not a missing repository logs one WARNING naming that cmdlet and Veeam's message, never an ERROR, and the later listings still run.
+- [ ] **ISC-47**: `_nasBackup.csv` is written as soon as the NAS backup jobs and their sizes are collected, before the copy-job listing runs. When `Get-VBRUnstructuredBackup` fails, every listed NAS job is still written, with blank `OnDiskGB` and `SourceGB` (never 0), the same as a job whose repository is gone.
+- [ ] **ISC-48**: `_nasBCJ.csv` is written whenever the copy-job listing returns jobs, even when the NAS backup job listing or the size listing failed.
+- [ ] **ISC-49**: **Anti:** When `Get-VBRUnstructuredBackupJob` itself fails, the WARNING says `_nasBackup.csv` is not written because the NAS backup jobs could not be listed, no `_nasBackup.csv` is written, and the vbr-2 `nonEmpty` expectation for `nasBackup` stays, so the live CSV check still fails.
+- [ ] **ISC-50**: The copy-job listing calls `Get-VBRUnstructuredBackupCopyJob` when that command exists and `Get-VBRNASBackupCopyJob` otherwise, so VBR 13.2 prints no obsolete-cmdlet warning and older builds still list copy jobs.
+- [ ] **ISC-51**: The CI `Scan VHC logs for errors` step prints the up to 10 log lines before each finding. Which lines count as findings and the step's exit code are unchanged.
+- [ ] **ISC-52**: **Anti:** Missing-repository handling is unchanged: a broken repository reference is still skipped or left blank with `Register-VhciBrokenRepositoryReference`, and every existing `Get-VhciNasJob.Tests.ps1` case passes unchanged.
 
 ## Test Strategy
 
@@ -162,6 +169,13 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 | ISC-39 | integration | `ImportCultureTests`: golden VBR folder overlaid with the de-DE fixture (`TestData/ImportCulture/de-DE`) vs the en-US fixture, report run under en-US | same job sizes, NAS sizes and manifest duration; 0 failed | xUnit |
 | ISC-40 | regression | golden report tests (`GoldenImportScrubTests`, `Vb365ReportShellTests`, verify-vhc `ci`) and `git diff --quiet` on `GoldenBaselines` | byte-identical | xUnit + verify-vhc |
 | ISC-41 | unit | (PR B) Pester asserts UI culture untouched; existing `PSInvoker` tests | 0 failed | Pester + xUnit |
+| ISC-46 | unit | `Get-VhciNasJob.Tests.ps1`: each of the three listings in turn throws `Unable to get path commander.` (terminating and non-terminating) | one WARNING naming that cmdlet and the message; no ERROR; later listings called | Pester |
+| ISC-47 | unit | same file: `Get-VBRUnstructuredBackup` throws; `Export-VhciCsv` call order recorded | `_nasBackup.csv` has every job with blank sizes; written before the copy-job listing is called | Pester |
+| ISC-48 | unit | same file: the job listing or the size listing throws while copy jobs exist | `_nasBCJ.csv` written with the copy jobs | Pester |
+| ISC-49 | unit + command | same file: `Get-VBRUnstructuredBackupJob` throws; `jq '.profiles["vbr-2"].nonEmpty.nasBackup'` | WARNING names the cmdlet and says `_nasBackup.csv` is not written; no `_nasBackup.csv`; expectation present | Pester + jq |
+| ISC-50 | unit + live | same file: with and without a `Get-VBRUnstructuredBackupCopyJob` command; winhost `--live` on the ZBook (13.2) | new cmdlet called when present, old one otherwise; live collector log has no obsolete-cmdlet warning and no NAS ERROR | Pester + verify-vhc winhost |
+| ISC-51 | unit | the scan step's script run against a fixture log with a finding at line 3 and at line 40 | prints lines 1-2 and 30-39 before them; findings and exit code equal the unchanged script's | pwsh |
+| ISC-52 | regression | the existing `Get-VhciNasJob.Tests.ps1` and `Invoke-VhciTolerantEnumeration` cases | 0 failed | Pester |
 
 ## Features
 
@@ -169,7 +183,7 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 |------|-------------|-----------|------------|----------------|
 | Entry & arg parsing | `Startup/EntryPoint.cs`, `Startup/CArgsParser.cs`, `VhcGui.axaml.cs` — routes between GUI and CLI, parses flags. | ISC-7, ISC-15, ISC-16, ISC-17 | — | yes |
 | Mode detection | `CClientFunctions.ModeCheck()` — detects VBR vs VB365 by running processes. | ISC-7 | Entry & arg parsing | yes |
-| Collection — VBR | `Functions/Collection/` + `Tools/Scripts/HealthCheck/VBR/` PowerShell scripts; writes CSV to `C:\temp\vHC\Original\VBR\…`. | ISC-8, ISC-14, ISC-15, ISC-34, ISC-35, ISC-36, ISC-41 | Mode detection | yes |
+| Collection — VBR | `Functions/Collection/` + `Tools/Scripts/HealthCheck/VBR/` PowerShell scripts; writes CSV to `C:\temp\vHC\Original\VBR\…`. | ISC-8, ISC-14, ISC-15, ISC-34, ISC-35, ISC-36, ISC-41, ISC-46, ISC-47, ISC-48, ISC-49, ISC-50, ISC-52 | Mode detection | yes |
 | Collection — VB365 | `Functions/Collection/` + `Tools/Scripts/HealthCheck/VB365/`. | ISC-9, ISC-15, ISC-318.1, ISC-34, ISC-35, ISC-36, ISC-37, ISC-41 | Mode detection | yes |
 | Credentials | `CredsWindow/` + `%AppData%\VeeamHealthCheck\creds.json` via DPAPI; `/clearcreds`. | ISC-18, ISC-19 | Entry & arg parsing | yes |
 | Data processing | `Functions/Reporting/CsvHandlers/CCsvReader.cs`, `CCsvParser.cs`, `CCsvRow.cs`, `CDynamicCsvRecord.cs`, `DataFormers/CDataFormer.cs`. | ISC-8, ISC-9, ISC-13, ISC-33, ISC-38, ISC-38.1, ISC-39, ISC-40 | Collection (either) | no |
@@ -180,7 +194,7 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 | Scrub mode | `CScrubHandler` — anonymizes IPs, hostnames, credentials, and email From/To. | ISC-12, ISC-20, ISC-23, ISC-26.2 | HTML rendering | yes |
 | Remote execution | `/remote /host=<fqdn>` path through Collection. | ISC-14 | Collection (either) | no |
 | Import mode | `/import:<path>` — bypass collection, render from prior CSV. | ISC-13, ISC-39 | Data processing | yes |
-| CI/CD | `.github/workflows/ci-cd.yaml`, `codeql.yml`, `crossplatform-tests.yml` — build, .NET tests, Pester tests, CodeQL, verify-vhc. | ISC-1, ISC-2, ISC-3, ISC-5, ISC-6, ISC-29, ISC-29.1, ISC-31 | — | yes |
+| CI/CD | `.github/workflows/ci-cd.yaml`, `codeql.yml`, `crossplatform-tests.yml` — build, .NET tests, Pester tests, CodeQL, verify-vhc. | ISC-1, ISC-2, ISC-3, ISC-5, ISC-6, ISC-29, ISC-29.1, ISC-31, ISC-51 | — | yes |
 | Cross-platform test slice | `vHC/VhcXTests.CrossPlatform/` — portable unit tests for logic that doesn't need the main project's Windows-targeted dependencies. | ISC-4 | — | yes |
 | Documentation site | MkDocs Material at `docs/` deployed to GitHub Pages via CI. | — | — | yes |
 
@@ -199,6 +213,7 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 - **2026-12-05** — **The VB365 Repositories card and the Local Repositories table share one danger rule (ISC-32).** Review of #321 found the card matched the State text exactly (`Out of Sync`, `Invalid`), while the collector writes `Out of Sync, Out of Date` and `Invalid: <reason>`, so on the golden fixture the card stayed green while the table showed two danger rows. The table's `Contains` rule now lives in one predicate that both call.
 - **2026-12-05** — **NAS sizes follow the host's culture, not invariant (ISC-33).** #297 switched the `_nasBackup.csv` size parse to the invariant culture, but the collector's `Export-Csv` writes doubles in the host culture, so a de-DE host's `256,75` became 25675 with no error. The reader now tries the host culture first and falls back to invariant, without thousands separators (the collector never writes them), so a CSV written in the host's number format, and an invariant CSV, both read correctly when the report runs on a machine with the same number format that wrote the file. A cross-machine read (for example a de-DE CSV imported on an en-US host) can show 0; that known gap is fixed by a follow-up reader PR (try invariant first, then a decimal-comma parse, and never the host culture).
 - **2026-12-05** — *refined:* **CSV numbers are read culture-free, never with the report host's culture (ISC-33, ISC-38..ISC-40; supersedes the 2026-12-05 "NAS sizes follow the host's culture" entry).** The host-culture-first reader fixed same-machine reads but left a de-DE `256,75` reading 0 on an en-US or en-GB host. Readers now try the invariant culture, then read one `,` as the decimal point, in that order on every host (`CsvNumber`), and the CsvHelper typed reads (`_Jobs.csv`, `_CollectionManifest.csv`, `_SecurityComplianceMeta.csv`) use the same rule through one converter. A raw `1,234` reads 1.234 because Export-Csv stringifies a double without grouping in every culture; `CsvNumber.TryParse`, `GetDouble` and the NAS totals reject a cell with both separators rather than guess, while typed columns fall back to CsvHelper's previous invariant read for any shape `CsvNumber` rejects, so typed reads raise no new exceptions; no collector writes those shapes (ISC-38.1). VB365 display strings use the last-separator rule, since every collector size format prints two or three decimals, and the number must end at the end of the cell or at whitespace, so an unknown group mark reads as no number instead of a digit prefix. The Server Sizing table reads its CSV with the same raw rule (ISC-38.2). Collectors writing invariant numbers (ISC-34..ISC-37, ISC-41) is a separate PR B. Adam approved the build and the non-English report format change on 2026-12-05.
+- **2026-12-06** — **One failing NAS listing no longer loses both NAS CSVs (ISC-46..ISC-52).** On vbr-2 (13.1.2.57 appliance, remote console) a NAS cmdlet threw `Unable to get path commander.`, which `Invoke-VhciTolerantEnumeration` rethrows because it is not a missing repository, and `Get-VhciNasJob` wrote both CSVs only at its very end, so `_nasBackup.csv` and `_nasBCJ.csv` were both lost and the sub-collector logged an ERROR. Which of the three listings threw is not in the CI log (the collector log is not uploaded), so each listing gets its own failure scope, each CSV is written as soon as its own list is collected, and a non-repository failure is a WARNING naming the cmdlet, as broken repositories already are. It is not added to the module error registry, matching the broken-repository path. The scan step now prints the 10 log lines before each finding so the next lab run names the cmdlet. If the failing cmdlet is `Get-VBRUnstructuredBackupJob`, `_nasBackup.csv` cannot be produced and vbr-2 stays red on purpose (ISC-49); a real fallback, such as building NAS rows from the job objects already in `_Jobs.csv`, would be its own change. `Get-VBRNASBackupCopyJob` is obsolete on 13.2 (it warns and names `Get-VBRUnstructuredBackupCopyJob`); on the ZBook (13.2.0.193) both take `ParentJob, BackupRepository, Name, Id` and declare `CBackupJob` output, so the new one is used when present.
 - **Source artifacts consulted:** `README.md`, the companion-monitor spec (since deleted), `CLAUDE.md`, `vHC/HC.sln`, top-level `Functions/` subdirectories, last 30 `git log --oneline` commits.
 
 <!-- TODO: run `Skill('ISA', 'interview me on this file')` to author Principles, refine Vision, and audit Criteria against actual lab runs. -->
