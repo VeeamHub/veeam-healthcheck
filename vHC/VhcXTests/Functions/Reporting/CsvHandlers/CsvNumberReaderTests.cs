@@ -50,6 +50,23 @@ namespace VhcXTests.Functions.Reporting.CsvHandlers
         }
 
         [Theory]
+        [InlineData("en-US", "1,234,567", 1234567.0)]
+        [InlineData("de-DE", "1,234,567", 1234567.0)]
+        [InlineData("en-US", "1,234.5", 1234.5)]
+        [InlineData("de-DE", "1,234.5", 1234.5)]
+        public void JobsCsv_ShapeCsvNumberRejects_FallsBackToInvariantRead(string hostCulture, string raw, double expected)
+        {
+            Assert.False(CsvNumber.TryParse(raw, out double _));
+            this.WriteJobsCsv(raw, raw);
+            CultureInfo.CurrentCulture = new CultureInfo(hostCulture);
+
+            CJobCsvInfos job = Assert.Single(new CCsvParser(this.dir).JobCsvParser());
+
+            Assert.Equal(expected, job.OnDiskGB!.Value, 9);
+            Assert.Equal(expected, job.OriginalSize!.Value, 9);
+        }
+
+        [Theory]
         [InlineData("en-US")]
         [InlineData("de-DE")]
         public void JobsCsv_OnDiskGbBlank_StaysNull(string hostCulture)
