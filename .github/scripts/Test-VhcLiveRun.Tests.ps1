@@ -591,6 +591,37 @@ Describe 'CsvOutputs' {
         (Invoke-CsvOutputs $fx).Exit | Should -Be 0
     }
 
+    It 'passes the malware_exclusions header Get-VBRMalwareDetectionExclusion really writes' {
+        $fx = New-CsvOutputsRoot
+        "`"Id`",`"Name`",`"Platform`",`"Note`",`"ExcludedPaths`",`"ExcludedActivities`",`"AutoScanDisabled`",`"ExcludeEntireObject`"`r`n`"1`",`"Server_2`",`"WindowsPhysical`",`"`",`"`",`"`",`"False`",`"True`"" |
+            Set-Content (Join-Path $fx.Dir 'localhost_malware_exclusions.csv')
+        $r = Invoke-CsvOutputs $fx
+        $r.Out | Should -Not -Match 'malware_exclusions\.csv header broken'
+        $r.Exit | Should -Be 0
+    }
+
+    It 'passes a malware_exclusions header carrying only the four columns the report reads' {
+        $fx = New-CsvOutputsRoot
+        "`"Id`",`"Name`",`"Platform`",`"Note`"`r`n`"1`",`"Server_2`",`"WindowsPhysical`",`"`"" |
+            Set-Content (Join-Path $fx.Dir 'localhost_malware_exclusions.csv')
+        $r = Invoke-CsvOutputs $fx
+        $r.Out | Should -Not -Match 'malware_exclusions\.csv header broken'
+        $r.Exit | Should -Be 0
+    }
+
+    It 'fails a malware_exclusions header without the <Column> column the report reads' -ForEach @(
+        @{ Column = 'Id' }, @{ Column = 'Name' }, @{ Column = 'Platform' }, @{ Column = 'Note' }
+    ) {
+        $fx = New-CsvOutputsRoot
+        $cols = @('Id', 'Name', 'Platform', 'Note', 'ExcludedPaths', 'ExcludedActivities', 'AutoScanDisabled', 'ExcludeEntireObject') | Where-Object { $_ -ne $Column }
+        $header = ($cols | ForEach-Object { "`"$_`"" }) -join ','
+        $row = ($cols | ForEach-Object { '"x"' }) -join ','
+        "$header`r`n$row" | Set-Content (Join-Path $fx.Dir 'localhost_malware_exclusions.csv')
+        $r = Invoke-CsvOutputs $fx
+        $r.Exit | Should -Be 1
+        $r.Out | Should -Match "malware_exclusions\.csv header broken.*\b$Column\b"
+    }
+
     It 'logs a known gap instead of failing when the column is absent' {
         $fx = New-CsvOutputsRoot
         # Own manifest, so the mechanism stays tested whether or not the real one lists a live gap.

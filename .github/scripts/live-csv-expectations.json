@@ -33,7 +33,7 @@
   },
   "profiles": {
     "vbr-2": {
-      "description": "integration-test-vbr-2: remote collection against the usdemo VBR 13.1.1.18 demo server",
+      "description": "integration-test-vbr-2: remote collection against the usdemo VBR 13.1.2.57 demo server",
       "nonEmpty": {
         "SOBRs": "written with rows by this demo server in run 38980131816",
         "SOBRExtents": "written with rows by this demo server in run 38980131816",
@@ -62,7 +62,7 @@
       }
     },
     "vbr-13-sql": {
-      "description": "integration-test-vbr-13-sql: local collection on VBR 13.1.0.411 with SQL Server",
+      "description": "integration-test-vbr-13-sql: local collection on VBR 13.1.2.57 with SQL Server",
       "nonEmpty": {
         "regkeys": "local run reads the registry (written in run 38980131816; the remote vbr-2 run cannot)",
         "SecurityComplianceCatalog": "VBR 13 compliance catalog, written in run 38980131816",
@@ -302,6 +302,15 @@
       "required": [],
       "reader": "CNasVmcInfo via GetDynamicNasShareSize() (NasSourceInfo.cs:30); no live lab has NAS share data, so the names are unverified and not enforced",
       "note": "golden NasInfo columns are invented; the real header comes from VMC.log key names (Get-NasInfo.ps1 ConvertTo-LogProperties)"
+    },
+    "malware_exclusions": {
+      "required": [
+        "Id",
+        "Name",
+        "Platform",
+        "Note"
+      ],
+      "reader": "CMalwareExcludedItem (CMalwareObject.cs:59-72) reads Id, Name, Platform and Note by position ([Index(0..3)]) via CCsvParser.MalwareExclusions(); CMalwareTable.cs:144,168,172 render Name and Platform. All four are required because a missing one shifts the others. Get-VBRMalwareDetectionExclusion (Get-VhcMalwareDetection.ps1:28) writes VBRMalwareDetectionExclusion: Id,Name,Platform,Note,ExcludedPaths,ExcludedActivities,AutoScanDisabled,ExcludeEntireObject (reflected on VBR 13.2.0.193); the old golden columns Path, ExclusionType, CreatedBy, CreationTime and Description never existed (vbr-2 run 47590962561 failed on them)."
     }
   },
   "emptyFileOk": {

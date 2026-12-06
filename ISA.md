@@ -7,7 +7,7 @@ phase: observe
 progress: 0/25
 mode: interactive
 started: 2026-05-15T18:30:00Z
-updated: 2026-12-06T05:00:00Z
+updated: 2026-12-06T05:30:00Z
 ---
 
 # Veeam Health Check — Project ISA
@@ -110,7 +110,7 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 - [ ] **ISC-41**: **Anti:** (PR B, collectors) Collectors never change `CurrentUICulture`, so Veeam error text stays in the host's language and `PSInvoker`'s error-text matches keep working.
 - [ ] **ISC-53**: `live-csv-expectations.json` has a `columns.malware_exclusions` entry whose `required` is exactly `Id, Name, Platform, Note`, the four columns `CMalwareExcludedItem` reads by position (`CMalwareObject.cs:59-72`, rendered by `CMalwareTable.MalwareExclusionsTable`), and whose `reader` note cites them.
 - [ ] **ISC-54**: Every `GoldenBaselines/VBRConfig*/malware_exclusions.csv` carries the header `Get-VBRMalwareDetectionExclusion` really writes on VBR 13.2: `Id,Name,Platform,Note,ExcludedPaths,ExcludedActivities,AutoScanDisabled,ExcludeEntireObject` (the property order of `VBRMalwareDetectionExclusion`, which has no extended type data).
-- [ ] **ISC-55**: `Test-VhcLiveRun` `CsvOutputs` passes a `malware_exclusions.csv` with that real header, and still fails one that lacks any of `Id`, `Name`, `Platform` or `Note`.
+- [ ] **ISC-55**: `Test-VhcLiveRun` `CsvOutputs` passes a `malware_exclusions.csv` with that real header and one carrying only `Id, Name, Platform, Note` (the override replaces the golden-derived header, so the extra columns are not required), and still fails one that lacks any of those four.
 - [ ] **ISC-56**: The `vbr-2` and `vbr-13-sql` profile descriptions name VBR 13.1.2.57, the version both labs logged on 2026-12-05 (`VBR Version: 13.1.2.57`); `vbr-12` stays 12.2.0.334.
 - [ ] **ISC-57**: **Anti:** No collector and no C# reader changes. The golden import tests and verify-vhc `ci` pass with the corrected goldens, and the report's Malware Excluded Objects table shows each golden row's `Name` and `Platform` in its Name and Platform columns.
 
@@ -169,7 +169,7 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 | ISC-41 | unit | (PR B) Pester asserts UI culture untouched; existing `PSInvoker` tests | 0 failed | Pester + xUnit |
 | ISC-53 | unit | `jq '.columns.malware_exclusions.required' .github/scripts/live-csv-expectations.json` | `["Id","Name","Platform","Note"]` | jq |
 | ISC-54 | unit + live | header line of each golden `malware_exclusions.csv`; ZBook (13.2.0.193) reflection of `Get-VBRMalwareDetectionExclusion`'s output type | identical to the reflected property order | rg + ssh pwsh |
-| ISC-55 | unit | `Test-VhcLiveRun.Tests.ps1`: a CSV dir with the real header, and one per missing reader column | real header: no failure; each missing column: one failure naming it | Pester |
+| ISC-55 | unit | `Test-VhcLiveRun.Tests.ps1`: a CSV dir with the real header, one with only the four reader columns, and one per missing reader column | real and four-column headers: no failure; each missing column: one failure naming it | Pester |
 | ISC-56 | unit | `jq -r '.profiles[].description'` against the Phase 1 lab logs | vbr-2 and vbr-13-sql say 13.1.2.57 | jq + rg |
 | ISC-57 | regression | `vhc-verify.sh ci` and `tests`; `git diff --stat` limited to the expectations JSON, goldens, tests, ISA | 0 failed; no `.cs` or collector `.ps1` in the diff; exclusions table cells match the golden rows | verify-vhc + xUnit |
 
