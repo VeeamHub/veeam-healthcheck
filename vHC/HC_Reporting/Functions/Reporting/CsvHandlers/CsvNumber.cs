@@ -81,7 +81,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
                 }
             }
 
-            if (digits.Length == 0)
+            if (digits.Length == 0 || (i < s.Length && !char.IsWhiteSpace(s[i])))
             {
                 return false;
             }
@@ -169,6 +169,6 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
         private static bool IsAsciiDigit(char c) => c >= '0' && c <= '9';
 
         private static bool IsFormattedSeparator(char c) =>
-            c == '.' || c == ',' || c == ' ' || c == ' ' || c == ' ' || c == '\'' || c == '’';
+            c == '.' || c == ',' || c == ' ' || c == ' ' || c == ' ' || c == '\'' || c == '’' || c == '٬';
     }
 }
