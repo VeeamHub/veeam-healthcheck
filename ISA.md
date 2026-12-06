@@ -7,7 +7,7 @@ phase: observe
 progress: 0/25
 mode: interactive
 started: 2026-05-15T18:30:00Z
-updated: 2026-12-05T23:45:00Z
+updated: 2026-12-06T05:00:00Z
 ---
 
 # Veeam Health Check — Project ISA
@@ -108,6 +108,11 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 - [ ] **ISC-39**: `/import` of an old de-DE-collected folder on an en-US machine shows the same job on-disk and original size, NAS size and manifest duration as the en-US-collected folder: never 0, never 100x.
 - [ ] **ISC-40**: **Anti:** An en-US collection renders the same as before. The golden VBR and VB365 reports are byte-identical before and after.
 - [ ] **ISC-41**: **Anti:** (PR B, collectors) Collectors never change `CurrentUICulture`, so Veeam error text stays in the host's language and `PSInvoker`'s error-text matches keep working.
+- [ ] **ISC-53**: `live-csv-expectations.json` has a `columns.malware_exclusions` entry whose `required` is exactly `Id, Name, Platform, Note`, the four columns `CMalwareExcludedItem` reads by position (`CMalwareObject.cs:59-72`, rendered by `CMalwareTable.MalwareExclusionsTable`), and whose `reader` note cites them.
+- [ ] **ISC-54**: Every `GoldenBaselines/VBRConfig*/malware_exclusions.csv` carries the header `Get-VBRMalwareDetectionExclusion` really writes on VBR 13.2: `Id,Name,Platform,Note,ExcludedPaths,ExcludedActivities,AutoScanDisabled,ExcludeEntireObject` (the property order of `VBRMalwareDetectionExclusion`, which has no extended type data).
+- [ ] **ISC-55**: `Test-VhcLiveRun` `CsvOutputs` passes a `malware_exclusions.csv` with that real header, and still fails one that lacks any of `Id`, `Name`, `Platform` or `Note`.
+- [ ] **ISC-56**: The `vbr-2` and `vbr-13-sql` profile descriptions name VBR 13.1.2.57, the version both labs logged on 2026-12-05 (`VBR Version: 13.1.2.57`); `vbr-12` stays 12.2.0.334.
+- [ ] **ISC-57**: **Anti:** No collector and no C# reader changes. The golden import tests and verify-vhc `ci` pass with the corrected goldens, and the report's Malware Excluded Objects table shows each golden row's `Name` and `Platform` in its Name and Platform columns.
 
 ## Test Strategy
 
@@ -162,6 +167,11 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 | ISC-39 | integration | `ImportCultureTests`: golden VBR folder overlaid with the de-DE fixture (`TestData/ImportCulture/de-DE`) vs the en-US fixture, report run under en-US | same job sizes, NAS sizes and manifest duration; 0 failed | xUnit |
 | ISC-40 | regression | golden report tests (`GoldenImportScrubTests`, `Vb365ReportShellTests`, verify-vhc `ci`) and `git diff --quiet` on `GoldenBaselines` | byte-identical | xUnit + verify-vhc |
 | ISC-41 | unit | (PR B) Pester asserts UI culture untouched; existing `PSInvoker` tests | 0 failed | Pester + xUnit |
+| ISC-53 | unit | `jq '.columns.malware_exclusions.required' .github/scripts/live-csv-expectations.json` | `["Id","Name","Platform","Note"]` | jq |
+| ISC-54 | unit + live | header line of each golden `malware_exclusions.csv`; ZBook (13.2.0.193) reflection of `Get-VBRMalwareDetectionExclusion`'s output type | identical to the reflected property order | rg + ssh pwsh |
+| ISC-55 | unit | `Test-VhcLiveRun.Tests.ps1`: a CSV dir with the real header, and one per missing reader column | real header: no failure; each missing column: one failure naming it | Pester |
+| ISC-56 | unit | `jq -r '.profiles[].description'` against the Phase 1 lab logs | vbr-2 and vbr-13-sql say 13.1.2.57 | jq + rg |
+| ISC-57 | regression | `vhc-verify.sh ci` and `tests`; `git diff --stat` limited to the expectations JSON, goldens, tests, ISA | 0 failed; no `.cs` or collector `.ps1` in the diff; exclusions table cells match the golden rows | verify-vhc + xUnit |
 
 ## Features
 
@@ -180,7 +190,7 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 | Scrub mode | `CScrubHandler` — anonymizes IPs, hostnames, credentials, and email From/To. | ISC-12, ISC-20, ISC-23, ISC-26.2 | HTML rendering | yes |
 | Remote execution | `/remote /host=<fqdn>` path through Collection. | ISC-14 | Collection (either) | no |
 | Import mode | `/import:<path>` — bypass collection, render from prior CSV. | ISC-13, ISC-39 | Data processing | yes |
-| CI/CD | `.github/workflows/ci-cd.yaml`, `codeql.yml`, `crossplatform-tests.yml` — build, .NET tests, Pester tests, CodeQL, verify-vhc. | ISC-1, ISC-2, ISC-3, ISC-5, ISC-6, ISC-29, ISC-29.1, ISC-31 | — | yes |
+| CI/CD | `.github/workflows/ci-cd.yaml`, `codeql.yml`, `crossplatform-tests.yml` — build, .NET tests, Pester tests, CodeQL, verify-vhc. | ISC-1, ISC-2, ISC-3, ISC-5, ISC-6, ISC-29, ISC-29.1, ISC-31, ISC-53, ISC-54, ISC-55, ISC-56, ISC-57 | — | yes |
 | Cross-platform test slice | `vHC/VhcXTests.CrossPlatform/` — portable unit tests for logic that doesn't need the main project's Windows-targeted dependencies. | ISC-4 | — | yes |
 | Documentation site | MkDocs Material at `docs/` deployed to GitHub Pages via CI. | — | — | yes |
 
@@ -199,6 +209,7 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 - **2026-12-05** — **The VB365 Repositories card and the Local Repositories table share one danger rule (ISC-32).** Review of #321 found the card matched the State text exactly (`Out of Sync`, `Invalid`), while the collector writes `Out of Sync, Out of Date` and `Invalid: <reason>`, so on the golden fixture the card stayed green while the table showed two danger rows. The table's `Contains` rule now lives in one predicate that both call.
 - **2026-12-05** — **NAS sizes follow the host's culture, not invariant (ISC-33).** #297 switched the `_nasBackup.csv` size parse to the invariant culture, but the collector's `Export-Csv` writes doubles in the host culture, so a de-DE host's `256,75` became 25675 with no error. The reader now tries the host culture first and falls back to invariant, without thousands separators (the collector never writes them), so a CSV written in the host's number format, and an invariant CSV, both read correctly when the report runs on a machine with the same number format that wrote the file. A cross-machine read (for example a de-DE CSV imported on an en-US host) can show 0; that known gap is fixed by a follow-up reader PR (try invariant first, then a decimal-comma parse, and never the host culture).
 - **2026-12-05** — *refined:* **CSV numbers are read culture-free, never with the report host's culture (ISC-33, ISC-38..ISC-40; supersedes the 2026-12-05 "NAS sizes follow the host's culture" entry).** The host-culture-first reader fixed same-machine reads but left a de-DE `256,75` reading 0 on an en-US or en-GB host. Readers now try the invariant culture, then read one `,` as the decimal point, in that order on every host (`CsvNumber`), and the CsvHelper typed reads (`_Jobs.csv`, `_CollectionManifest.csv`, `_SecurityComplianceMeta.csv`) use the same rule through one converter. A raw `1,234` reads 1.234 because Export-Csv stringifies a double without grouping in every culture; `CsvNumber.TryParse`, `GetDouble` and the NAS totals reject a cell with both separators rather than guess, while typed columns fall back to CsvHelper's previous invariant read for any shape `CsvNumber` rejects, so typed reads raise no new exceptions; no collector writes those shapes (ISC-38.1). VB365 display strings use the last-separator rule, since every collector size format prints two or three decimals, and the number must end at the end of the cell or at whitespace, so an unknown group mark reads as no number instead of a digit prefix. The Server Sizing table reads its CSV with the same raw rule (ISC-38.2). Collectors writing invariant numbers (ISC-34..ISC-37, ISC-41) is a separate PR B. Adam approved the build and the non-English report format change on 2026-12-05.
+- **2026-12-06** — **malware_exclusions is checked against the reader, not a hand-written golden (ISC-53..ISC-57).** vbr-2 failed `CsvOutputs` with `missing expected column(s): Path, ExclusionType, CreatedBy, CreationTime, Description`, the first run in which the lab had a malware exclusion. Those columns came from the golden `malware_exclusions.csv` files, which were written by hand and never matched Veeam: on the ZBook (13.2.0.193) `Get-VBRMalwareDetectionExclusion` returns `VBRMalwareDetectionExclusion` with `Id,Name,Platform,Note,ExcludedPaths,ExcludedActivities,AutoScanDisabled,ExcludeEntireObject`, and the report reads `Id,Name,Platform,Note` by position, so the collector and the report were right. The fix is test-only: a `columns` entry with the reader's four columns, the goldens moved to the real header, and the lab descriptions brought to the versions the labs logged. The two collection-typed golden cells (`ExcludedPaths`, `ExcludedActivities`) are left empty, because no real export of them was available to copy and nothing reads them.
 - **Source artifacts consulted:** `README.md`, the companion-monitor spec (since deleted), `CLAUDE.md`, `vHC/HC.sln`, top-level `Functions/` subdirectories, last 30 `git log --oneline` commits.
 
 <!-- TODO: run `Skill('ISA', 'interview me on this file')` to author Principles, refine Vision, and audit Criteria against actual lab runs. -->
