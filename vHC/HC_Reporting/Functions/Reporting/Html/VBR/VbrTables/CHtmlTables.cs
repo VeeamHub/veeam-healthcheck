@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Management.Automation;
-using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using VeeamHealthCheck.Functions.Analysis.DataModels;
@@ -1341,12 +1340,12 @@ namespace VeeamHealthCheck.Html.VBR
                         }
 
                         double reqCoresVal = 0, availCoresVal = 0, reqRamVal = 0, availRamVal = 0, concurrentTasksVal = 0, suggestedTasksVal = 0;
-                        bool parsedReqCores = r.Length > 2 && double.TryParse(r[2], NumberStyles.Any, CultureInfo.InvariantCulture, out reqCoresVal);
-                        bool parsedAvailCores = r.Length > 3 && double.TryParse(r[3], NumberStyles.Any, CultureInfo.InvariantCulture, out availCoresVal);
-                        bool parsedReqRam = r.Length > 4 && double.TryParse(r[4], NumberStyles.Any, CultureInfo.InvariantCulture, out reqRamVal);
-                        bool parsedAvailRam = r.Length > 5 && double.TryParse(r[5], NumberStyles.Any, CultureInfo.InvariantCulture, out availRamVal);
-                        bool parsedConTasks = r.Length > 6 && double.TryParse(r[6], NumberStyles.Any, CultureInfo.InvariantCulture, out concurrentTasksVal);
-                        bool parsedSugTasks = r.Length > 7 && double.TryParse(r[7], NumberStyles.Any, CultureInfo.InvariantCulture, out suggestedTasksVal);
+                        bool parsedReqCores = r.Length > 2 && CsvNumber.TryParse(r[2], out reqCoresVal);
+                        bool parsedAvailCores = r.Length > 3 && CsvNumber.TryParse(r[3], out availCoresVal);
+                        bool parsedReqRam = r.Length > 4 && CsvNumber.TryParse(r[4], out reqRamVal);
+                        bool parsedAvailRam = r.Length > 5 && CsvNumber.TryParse(r[5], out availRamVal);
+                        bool parsedConTasks = r.Length > 6 && CsvNumber.TryParse(r[6], out concurrentTasksVal);
+                        bool parsedSugTasks = r.Length > 7 && CsvNumber.TryParse(r[7], out suggestedTasksVal);
 
                         bool reqCoresWarn = parsedReqCores && parsedAvailCores && reqCoresVal > availCoresVal;
                         bool reqRamWarn = parsedReqRam && parsedAvailRam && reqRamVal > availRamVal;
