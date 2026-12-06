@@ -96,6 +96,8 @@ namespace VhcXTests.Functions.Reporting.CsvHandlers
                 ("20.000 TB", 20),
                 ("−123,45 TB", -123.45),
                 ("511.75", 511.75),
+                ("1٬234٫567 TB", 1234.567),
+                ("2٬999٫000 TB (10٫34 ٪؜)", 2999),
             };
 
             foreach (string culture in HostCultures)
@@ -109,7 +111,11 @@ namespace VhcXTests.Functions.Reporting.CsvHandlers
 
         public static IEnumerable<object[]> InvalidFormattedCells()
         {
-            string[] cells = { null, string.Empty, "  ", "Unlimited", "TB", "N/A", "1.234.567 TB", "1,234,567 TB" };
+            string[] cells =
+            {
+                null, string.Empty, "  ", "Unlimited", "TB", "N/A", "1.234.567 TB", "1,234,567 TB",
+                "1e3 TB", "1⹁234.567 TB", "1،234.567 TB", "12abc TB", "5% TB",
+            };
 
             foreach (string culture in HostCultures)
             {
@@ -158,6 +164,38 @@ namespace VhcXTests.Functions.Reporting.CsvHandlers
 
             Assert.False(CsvNumber.TryParseFormatted(text, out double value), $"'{text}' must not parse under {hostCulture}");
             Assert.Equal(0, value);
+        }
+
+        [Fact]
+        public void TryParseFormatted_CollectorFormatInEveryCulture_ExactValueOrFalse()
+        {
+            using var scope = new CultureScope("en-US");
+            var wrong = new List<string>();
+            int parsed = 0;
+            foreach (CultureInfo culture in CultureInfo.GetCultures(CultureTypes.AllCultures))
+            {
+                foreach (double v in new[] { 0.5, 1234.567, 1234567.891 })
+                {
+                    foreach (string format in new[] { "#,##0.000 TB", "#,##0.00 TB" })
+                    {
+                        string text = v.ToString(format, culture);
+                        double expected = Math.Round(v, format.Contains(".000") ? 3 : 2);
+                        if (!CsvNumber.TryParseFormatted(text, out double value))
+                        {
+                            continue;
+                        }
+
+                        parsed++;
+                        if (Math.Abs(value - expected) > 1e-9)
+                        {
+                            wrong.Add($"{culture.Name} '{text}' read {value.ToString("R", CultureInfo.InvariantCulture)}, expected {expected.ToString(CultureInfo.InvariantCulture)}");
+                        }
+                    }
+                }
+            }
+
+            Assert.True(parsed > 0);
+            Assert.Empty(wrong);
         }
 
         [Theory]

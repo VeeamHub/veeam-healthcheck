@@ -39,6 +39,40 @@ namespace VhcXTests.Functions.Reporting.Html.VB365
         }
 
         [Theory]
+        [InlineData("en-US", "en-US")]
+        [InlineData("ar-SA", "en-US")]
+        [InlineData("ar-SA", "de-DE")]
+        [InlineData("fa-IR", "en-US")]
+        public void LocalRepositories_TenPercentFreeFromAnyCollectorCulture_NotShaded(string collectorCulture, string reportCulture)
+        {
+            var collector = new CultureInfo(collectorCulture);
+            string capacity = 29000d.ToString("#,##0.000 TB", collector);
+            string free = 2999d.ToString("#,##0.000 TB", collector) + " (" + (2999d / 29000d).ToString("#,##0.00 %", collector) + ")";
+
+            string html = Render(reportCulture, "LocalRepositories.csv", GoldenLocalSizes, "\"" + capacity + "\",\"" + free + "\"");
+
+            string freeCell = FindCell(Vb365ReportHarness.Section(html, "repos"), "Contoso-Primary-Repo", free);
+            Assert.DoesNotContain("cell-danger", freeCell);
+            Assert.DoesNotContain("cell-warning", freeCell);
+        }
+
+        [Theory]
+        [InlineData("ar-SA", "en-US")]
+        [InlineData("ar-SA", "de-DE")]
+        [InlineData("fa-IR", "en-US")]
+        public void LocalRepositories_LowFreeSpaceFromArabicScriptCollector_ShadesFreeCellDanger(string collectorCulture, string reportCulture)
+        {
+            var collector = new CultureInfo(collectorCulture);
+            string capacity = 1024d.ToString("#,##0.000 TB", collector);
+            string free = 40.96d.ToString("#,##0.000 TB", collector) + " (" + (40.96d / 1024d).ToString("#,##0.00 %", collector) + ")";
+
+            string html = Render(reportCulture, "LocalRepositories.csv", GoldenLocalSizes, "\"" + capacity + "\",\"" + free + "\"");
+
+            string freeCell = FindCell(Vb365ReportHarness.Section(html, "repos"), "Contoso-Primary-Repo", free);
+            Assert.Contains("cell-danger", freeCell);
+        }
+
+        [Theory]
         [InlineData("en-US", "1.024,00 TB", "983,04 TB", "40,96 TB")]
         [InlineData("en-GB", "1.024,00 TB", "983,04 TB", "40,96 TB")]
         [InlineData("de-DE", "1.024,00 TB", "983,04 TB", "40,96 TB")]
