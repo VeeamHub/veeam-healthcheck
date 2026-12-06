@@ -190,6 +190,7 @@
         "vHC/HC.sln",
         "vHC/**/.editorconfig",
         "vHC/**/*.licenseheader",
+        "vHC/VhcXTests/TestData/**",
         "run-tests.sh",
         "run-tests.ps1",
         "vHC/HC_Reporting/increment_version.sh",

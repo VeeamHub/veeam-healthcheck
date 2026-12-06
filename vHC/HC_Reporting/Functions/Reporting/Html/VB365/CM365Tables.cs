@@ -421,8 +421,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
                     string free = g.Free;
                     string capacityText = g.Capacity;
                     // The collector's displayed percentage can be zero even when space is free.
-                    if (double.TryParse(free.Split()[0], NumberStyles.Number, CultureInfo.InvariantCulture, out double freeSpace)
-                        && double.TryParse(capacityText.Split()[0], NumberStyles.Number, CultureInfo.InvariantCulture, out double capacity)
+                    if (CsvNumber.TryParseFormatted(free, out double freeSpace)
+                        && CsvNumber.TryParseFormatted(capacityText, out double capacity)
                         && capacity > 0)
                     {
                         double freePercent = freeSpace / capacity * 100;
@@ -1234,11 +1234,9 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
 
 
                     int freeSpaceShade = 0;
-                    string[] sizeLimitArray = sizelimit.Split();
-                    double.TryParse(sizeLimitArray[0], out double sizeLimitNumber);
+                    CsvNumber.TryParseFormatted(sizelimit, out double sizeLimitNumber);
 
-                    string[] freeSpaceArray = freespace.Split();
-                    double.TryParse(freeSpaceArray[0], out double freeSpaceNumber);
+                    CsvNumber.TryParseFormatted(freespace, out double freeSpaceNumber);
                     if (freeSpaceNumber / sizeLimitNumber * 100 < 10)
                     {
                         freeSpaceShade = 3;
