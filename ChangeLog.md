@@ -50,6 +50,10 @@ checksums, and scan results.
 
 ### Fixed
 
+- Tape Jobs table: on VBR 13.x, a file-to-tape job listed first made Incremental Enabled show a file share path or
+  `Veeam.Backup.Core.CBackupJob`, and an object-to-tape job listed first shifted every column and blanked the job names.
+  `_TapeJobs.csv` now always has the same columns in the order the report reads them; file-to-tape and object-to-tape
+  jobs show a blank Incremental Enabled.
 - Job backup data size and source size include restore points for objects removed from the job again (for
   example, a VM taken out of a job whose older restore points are still on disk), as in 3.0.1.193. 3.1.0 left
   them out to list them in the Orphaned & Superseded Backups section, which is hidden by default. That split,
