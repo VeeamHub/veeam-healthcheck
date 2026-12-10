@@ -108,6 +108,8 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 - [ ] **ISC-39**: `/import` of an old de-DE-collected folder on an en-US machine shows the same job on-disk and original size, NAS size and manifest duration as the en-US-collected folder: never 0, never 100x.
 - [ ] **ISC-40**: **Anti:** An en-US collection renders the same as before. The golden VBR and VB365 reports are byte-identical before and after.
 - [ ] **ISC-41**: **Anti:** (PR B, collectors) Collectors never change `CurrentUICulture`, so Veeam error text stays in the host's language and `PSInvoker`'s error-text matches keep working.
+- [x] **ISC-53**: The docs site has a FAQ page in its nav whose first entry explains the "local PowerShell module requires update to match server version" error: symptom, cause (the local VBR Console build is older than the server), the two fixes, and how to compare the versions.
+- [x] **ISC-54**: The Getting Started Troubleshooting table has a row for that error whose link lands on the FAQ entry's anchor, and `mkdocs build --strict` passes.
 
 ## Test Strategy
 
@@ -162,6 +164,8 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 | ISC-39 | integration | `ImportCultureTests`: golden VBR folder overlaid with the de-DE fixture (`TestData/ImportCulture/de-DE`) vs the en-US fixture, report run under en-US | same job sizes, NAS sizes and manifest duration; 0 failed | xUnit |
 | ISC-40 | regression | golden report tests (`GoldenImportScrubTests`, `Vb365ReportShellTests`, verify-vhc `ci`) and `git diff --quiet` on `GoldenBaselines` | byte-identical | xUnit + verify-vhc |
 | ISC-41 | unit | (PR B) Pester asserts UI culture untouched; existing `PSInvoker` tests | 0 failed | Pester + xUnit |
+| ISC-53 | docs | `mkdocs build --strict`; FAQ page open in a browser shows the entry and the FAQ nav item | builds clean, entry visible | MkDocs + browser |
+| ISC-54 | docs | Troubleshooting row link clicked in a browser lands on the FAQ anchor | anchor reached | MkDocs + browser |
 
 ## Features
 
@@ -182,7 +186,7 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 | Import mode | `/import:<path>` — bypass collection, render from prior CSV. | ISC-13, ISC-39 | Data processing | yes |
 | CI/CD | `.github/workflows/ci-cd.yaml`, `codeql.yml`, `crossplatform-tests.yml` — build, .NET tests, Pester tests, CodeQL, verify-vhc. | ISC-1, ISC-2, ISC-3, ISC-5, ISC-6, ISC-29, ISC-29.1, ISC-31 | — | yes |
 | Cross-platform test slice | `vHC/VhcXTests.CrossPlatform/` — portable unit tests for logic that doesn't need the main project's Windows-targeted dependencies. | ISC-4 | — | yes |
-| Documentation site | MkDocs Material at `docs/` deployed to GitHub Pages via CI. | — | — | yes |
+| Documentation site | MkDocs Material at `docs/` deployed to GitHub Pages via CI. | ISC-53, ISC-54 | — | yes |
 
 ## Decisions
 

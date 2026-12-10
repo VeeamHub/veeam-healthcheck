@@ -170,6 +170,7 @@ In silent mode the process exit code reports the outcome:
 | **Low disk space errors** | Ensure `C:\` has at least 500 MB free |
 | **PowerShell errors** | Verify PowerShell 7 is installed and meets the VBR module's minimum version (7.6+ for VBR v13). In silent mode this is exit code 8 |
 | **Credentials not working** | Add `/clearcreds` to a `/run` (for example `/run /remote /host=<server>`) so the saved credentials are cleared and you are prompted again. `/clearcreds` on its own does nothing |
+| **"local PowerShell module requires update to match server version"** | The VBR Console on the machine running Health Check is an older build than the server. See the [FAQ entry](faq.md#powershell-module-requires-update-to-match-server-version) |
 
 ## Sample Report
 
