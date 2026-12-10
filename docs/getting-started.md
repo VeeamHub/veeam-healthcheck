@@ -168,8 +168,11 @@ In silent mode the process exit code reports the outcome:
 | **"Access Denied"** | Run as Administrator with Backup Administrator role |
 | **"No Veeam installation detected"** | Tool must run on a system with VBR Console or VB365 installed |
 | **Low disk space errors** | Ensure `C:\` has at least 500 MB free |
-| **PowerShell errors** | Verify PowerShell 7 is installed and meets the VBR module's minimum version (7.6+ for VBR v13). In silent mode this is exit code 8 |
-| **Credentials not working** | Add `/clearcreds` to a `/run` (for example `/run /remote /host=<server>`) so the saved credentials are cleared and you are prompted again. `/clearcreds` on its own does nothing |
+| **PowerShell errors** | Verify PowerShell 7 is installed and meets the VBR module's minimum version (7.6+ for VBR v13). In silent mode this is exit code 8. See [Which PowerShell version do I need?](faq.md#which-powershell-version-do-i-need) |
+| **Credentials not working** | Add `/clearcreds` to a `/run` (for example `/run /remote /host=<server>`) so the saved credentials are cleared and you are prompted again. `/clearcreds` on its own does nothing. If the error mentions MFA, see [MFA-enabled accounts](faq.md#why-does-health-check-fail-with-an-mfa-enabled-account) |
+| **The run hangs or never finishes** | Match the last line of the log against the causes in the [FAQ entry](faq.md#why-does-the-run-hang-or-never-finish) |
+| **Report numbers look wrong** | See the [FAQ entry](faq.md#why-do-the-report-numbers-look-wrong) |
+| **No PDF or PowerPoint file** | Scrubbed reports never get a PDF or PowerPoint, and the GUI has no PowerPoint option. See the [FAQ entry](faq.md#why-is-there-no-pdf-or-powerpoint-file) |
 | **"local PowerShell module requires update to match server version"** | The VBR Console on the machine running Health Check is an older build than the server. See the [FAQ entry](faq.md#powershell-module-requires-update-to-match-server-version) |
 
 ## Sample Report
