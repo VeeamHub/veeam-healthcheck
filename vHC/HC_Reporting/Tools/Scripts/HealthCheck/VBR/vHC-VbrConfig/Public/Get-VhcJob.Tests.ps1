@@ -2217,7 +2217,7 @@ Describe 'Stale-ObjectId guard: GetObjectsInJob() cross-reference' {
             if ($null -eq $Backup) { @($Vm1, $Vm2, $Vm3) } else { @() }
         }
 
-        Get-VhcJob | Out-Null
+        Get-VhcJob -Experiments | Out-Null
 
         $job = $script:CapturedJobRows | Where-Object { $_.Name -eq 'Hyper-V - Host + VM' }
         $stale = @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'StaleObject' })
@@ -2257,7 +2257,7 @@ Describe 'Stale-ObjectId guard: GetObjectsInJob() cross-reference' {
         $P2 = script:New-FakeRestorePoint -Name 'vm2' -ObjectId $Vm2Id -ApproxSize 100GB -BackupSize 30GB -SourceJob $FakeJob -CreationTimeUtc $Now
         Mock Get-VBRRestorePoint -MockWith { if ($null -eq $Backup) { @($P1, $P2) } else { @() } }
 
-        Get-VhcJob | Out-Null
+        Get-VhcJob -Experiments | Out-Null
 
         $job = $script:CapturedJobRows | Where-Object { $_.Name -eq 'R2 membership' }
         $stale = @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'StaleObject' })
@@ -2279,7 +2279,7 @@ Describe 'Stale-ObjectId guard: GetObjectsInJob() cross-reference' {
         $P2 = script:New-FakeRestorePoint -Name 'stale'   -ObjectId $StaleId   -ApproxSize 100GB -BackupSize 30GB -SourceJob $FakeJob
         Mock Get-VBRRestorePoint -MockWith { if ($null -eq $Backup) { @($P1, $P2) } else { @() } }
 
-        Get-VhcJob | Out-Null
+        Get-VhcJob -Experiments | Out-Null
 
         $stale = @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'StaleObject' })
         @($stale.RestorePoints.Name) | Should -Be @('stale')
@@ -2294,7 +2294,7 @@ Describe 'Stale-ObjectId guard: GetObjectsInJob() cross-reference' {
         $P2 = script:New-FakeRestorePoint -Name 'b' -ObjectId $StaleId   -SourceJob $FakeJob
         Mock Get-VBRRestorePoint -MockWith { if ($null -eq $Backup) { @($P1, $P2) } else { @() } }
 
-        Get-VhcJob | Out-Null
+        Get-VhcJob -Experiments | Out-Null
 
         @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'StaleObject' }) | Should -HaveCount 0
     }
@@ -2787,7 +2787,7 @@ Describe 'Candidate grouping keeps a backup chain whole (#221 premise)' {
         Mock Get-VBRJob -MockWith { @($LiveJob) }
         Mock Get-VBRRestorePoint -MockWith { if ($null -eq $Backup) { @($OldVm, $LiveAgent) } else { @() } }
 
-        Get-VhcJob | Out-Null
+        Get-VhcJob -Experiments | Out-Null
 
         $names = @($script:VhcOrphanedSupersededCache.CandidateGroups.RestorePoints.Name)
         $names | Should -Contain 'old-vm'
