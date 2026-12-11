@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Windows system with **VBR Console** or **VB365** installed
+- Windows system that is either the **VBR** or **VB365** server itself, or has that product's **Console** installed at the server's build. See [Where should I run it?](faq.md#should-i-run-health-check-on-the-backup-server-or-on-a-console-machine)
 - Run as an **elevated user** with **Backup Administrator** role
 - **PowerShell 7** on the machine running the tool, even for `/remote` runs. Required for VBR v13, where the minimum version comes from the installed VBR PowerShell module (7.6 or later for current v13 builds). VBR v12.3 can run under Windows PowerShell 5.1.
 - **500 MB** free disk space on `C:\` (default output: `C:\temp\vHC`)
@@ -18,7 +18,7 @@
 ## Installation
 
 1. **[Download](https://github.com/VeeamHub/veeam-healthcheck/releases/latest)** the latest `VeeamHealthCheck.zip`
-2. **Extract** the archive on your Veeam server
+2. **Extract** the archive on your Veeam backup server, or on a Windows machine with the matching Veeam Console installed ([which one?](faq.md#should-i-run-health-check-on-the-backup-server-or-on-a-console-machine))
 3. **Run** `VeeamHealthCheck.exe` as Administrator
 
 No installer. Single executable. The only prerequisite is PowerShell 7 where your VBR version requires it (see [Requirements](#requirements)).
@@ -166,7 +166,7 @@ In silent mode the process exit code reports the outcome:
 | Problem | Solution |
 |---|---|
 | **"Access Denied"** | Run as Administrator with Backup Administrator role |
-| **"No Veeam installation detected"** | Tool must run on a system with VBR Console or VB365 installed |
+| **"No Veeam Software detected"** | No VBR or VB365 service runs on this machine. Run on the backup server, or add `/host=<server> /vbr` (or `/vb365`) on a machine with the matching Console. See [where to run it](faq.md#should-i-run-health-check-on-the-backup-server-or-on-a-console-machine) |
 | **Low disk space errors** | Ensure `C:\` has at least 500 MB free |
 | **PowerShell errors** | Verify PowerShell 7 is installed and meets the VBR module's minimum version (7.6+ for VBR v13). In silent mode this is exit code 8. See [Which PowerShell version do I need?](faq.md#which-powershell-version-do-i-need) |
 | **Credentials not working** | Add `/clearcreds` to a `/run` (for example `/run /remote /host=<server>`) so the saved credentials are cleared and you are prompted again. `/clearcreds` on its own does nothing. If the error mentions MFA, see [MFA-enabled accounts](faq.md#why-does-health-check-fail-with-an-mfa-enabled-account) |

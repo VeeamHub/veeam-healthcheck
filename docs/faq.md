@@ -2,6 +2,25 @@
 
 Answers to errors and questions that come up when running Veeam Health Check. For setup problems, start with [Troubleshooting](getting-started.md#troubleshooting).
 
+## Should I run Health Check on the backup server or on a console machine?
+
+Either works, for both Veeam Backup & Replication (VBR) and Veeam Backup for Microsoft 365 (VB365).
+
+| Where you run it | What it needs | How to start it |
+|---|---|---|
+| The VBR or VB365 server itself | Nothing extra; the Console and its PowerShell module are already there | `VeeamHealthCheck.exe /run`, or the GUI. The product is found from its running service |
+| A Windows machine with only the Console installed | The VBR Console or VB365 Console at the server's exact build, and an account without MFA | `VeeamHealthCheck.exe /run /host=<server> /vbr` (or `/vb365`). You are prompted for credentials |
+
+**Why the Console matters**
+
+Health Check collects through Veeam's PowerShell module (`Veeam.Backup.PowerShell` for VBR, `Veeam.Archiver.PowerShell` for VB365), always loaded from the machine it runs on. The module comes with the Console, so a machine without one cannot collect.
+
+**Which to choose**
+
+- The backup server gives the fullest report: a console-machine run skips the steps that read the server's own disk (see [remote runs](#can-i-run-health-check-against-a-remote-or-linux-vsa-backup-server)).
+- A console machine is the only option for a Linux-based Veeam Software Appliance, and avoids logging in to the server.
+- On a console machine, auto-detect finds no running Veeam service, so pass `/host=` and `/vbr` or `/vb365`.
+
 ## PowerShell module requires update to match server version
 
 **Symptom**
