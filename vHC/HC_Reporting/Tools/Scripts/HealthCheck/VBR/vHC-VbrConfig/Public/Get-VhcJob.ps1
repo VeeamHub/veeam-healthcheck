@@ -123,14 +123,19 @@ function Get-VhcJob {
     # those two Reasons are absent when SweepRan is false, but StaleObject
     # can still be present and trustworthy.
     $script:VhcOrphanedSupersededCache = [PSCustomObject]@{
-        SweepRan        = $false
-        CandidateGroups = [System.Collections.Generic.List[object]]::new()
+        SweepRan         = $false
+        CandidateGroups  = [System.Collections.Generic.List[object]]::new()
+        # Backup files used by restore points that count towards a job's
+        # OnDiskGB (#315). Get-VhcOrphanedSupersededBackups leaves these out of
+        # reclaimable space: the job already counts them, and removing one VM's
+        # points from a shared file frees nothing.
+        ActiveStorageIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         # Every sweep group a tier placed on a job, handed over as-is (a list
         # of restore-point lists, no extra SDK calls here). The classifier
         # uses it only to see whether a resolved sibling chain under the same
         # parent backup was written recently (#221 / R3): a candidate chain
         # is not "orphaned" while anything under its parent is still live.
-        ResolvedGroups  = [System.Collections.Generic.List[object]]::new()
+        ResolvedGroups   = [System.Collections.Generic.List[object]]::new()
     }
     if ($NeedsSweep) {
         $SweepStopwatch = [System.Diagnostics.Stopwatch]::StartNew()
@@ -445,6 +450,7 @@ function Get-VhcJob {
         if ($null -eq $Job) { continue }
         try {
             $RestorePoints = @()
+            $StorageNote   = $null
             if ($NeedsSweep) {
                 if ($null -ne $Job.Id) {
                     $JobIdKey = $Job.Id.ToString()
@@ -630,12 +636,14 @@ function Get-VhcJob {
                 }
             }
 
-            $TotalOnDiskGB = 0
-
-            $RestorePoints.ForEach{
-                $RestorePoint  = $PSItem
-                $OnDiskGB      = $RestorePoint.GetStorage().Stats.BackupSize / 1GB
-                $TotalOnDiskGB += $OnDiskGB
+            # Each backup file counts once (#315): a job without per-machine
+            # backup files stores many VMs in one file, and every VM's restore
+            # point returns that same storage.
+            $StorageSize   = Measure-VhciDistinctStorageSize -RestorePoints $RestorePoints
+            $TotalOnDiskGB = $StorageSize.TotalBytes / 1GB
+            $StorageNote   = "$($StorageSize.PointCount) restore points in $($StorageSize.FileCount) backup files"
+            foreach ($StorageKey in $StorageSize.Keys) {
+                [void]$script:VhcOrphanedSupersededCache.ActiveStorageIds.Add($StorageKey)
             }
 
             # A Backup Copy job's last backup spans every source it copies, but the
@@ -705,10 +713,14 @@ function Get-VhcJob {
         } catch {
             Write-LogFile "Could not calculate restore point sizes for job: $($Job.Name) - $($_.Exception.Message)" -LogLevel "WARNING"
             $TotalOnDiskGB          = 0
+            $StorageNote            = $null
             $CalculatedOriginalSize = $Job.Info.IncludedSize
         }
 
-        try { Write-LogFile "Job: $($Job.Name) - Total OnDisk GB: $TotalOnDiskGB" } catch {}
+        try {
+            $FileNote = if ($StorageNote) { "$StorageNote, " } else { '' }
+            Write-LogFile "Job: $($Job.Name) - $($FileNote)Total OnDisk GB: $TotalOnDiskGB"
+        } catch {}
 
         $JobDetails = $Job | Select-Object -Property 'Name', 'JobType',
             'SheduleEnabledTime', 'ScheduleOptions',

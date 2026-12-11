@@ -66,6 +66,10 @@ checksums, and scan results.
   example, a VM taken out of a job whose older restore points are still on disk), as in 3.0.1.193. 3.1.0 left
   them out to list them in the Orphaned & Superseded Backups section, which is hidden by default. That split,
   and the full restore point scan it forced on every run, now happen only when `VHC_EXPERIMENTS` is set.
+- Job backup data size counts each backup file once. Jobs that don't use per-machine backup files store many VMs
+  in one file, and its size was added once per VM, so those jobs showed far more data on disk than the repository
+  holds. With `VHC_EXPERIMENTS`, the Orphaned & Superseded Backups sizes split a shared file across the VMs in it,
+  and leave out files a job still uses ([#315](https://github.com/VeeamHub/veeam-healthcheck/issues/315)).
 - Importing CSVs with `/import` now produces only the report for the product the files came from. A VB365
   import no longer also writes an empty VBR report, and a VBR import no longer writes a VB365 report.
 - A complete VB365 export is no longer reported as missing a critical file (`LocalRepositories.csv`).

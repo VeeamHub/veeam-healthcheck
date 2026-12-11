@@ -297,6 +297,8 @@ BeforeAll {
             [datetime]$CreationTimeUtc = (Get-Date),
             [double]$ApproxSize = 1GB,
             [double]$BackupSize = 1GB,
+            # Each point gets its own backup file unless a test shares one (#315).
+            [guid]$StorageId = [guid]::NewGuid(),
             $SourceJob = $null,
             [switch]$ThrowOnGetSourceJob,
             [switch]$ThrowOnGetBackup,
@@ -331,6 +333,7 @@ BeforeAll {
             CreationTimeUtc = $CreationTimeUtc
             ApproxSize      = $ApproxSize
             BackupSizeValue = $BackupSize
+            StorageIdValue  = $StorageId
         }
         $RestorePoint | Add-Member -MemberType ScriptMethod -Name GetSourceJob -Value {
             $CallCounts.GetSourceJob = $CallCounts.GetSourceJob + 1
@@ -343,7 +346,7 @@ BeforeAll {
             return $FakeBackup
         }.GetNewClosure()
         $RestorePoint | Add-Member -MemberType ScriptMethod -Name GetStorage -Value {
-            [PSCustomObject]@{ Stats = [PSCustomObject]@{ BackupSize = $this.BackupSizeValue } }
+            [PSCustomObject]@{ Id = $this.StorageIdValue; Stats = [PSCustomObject]@{ BackupSize = $this.BackupSizeValue } }
         }
         return $RestorePoint
     }
@@ -413,6 +416,7 @@ BeforeAll {
     . (Join-Path $moduleRoot 'Private/Get-VhciMissingRepositoryId.ps1')
     . (Join-Path $moduleRoot 'Private/Register-VhciBrokenRepositoryReference.ps1')
     . (Join-Path $moduleRoot 'Private/Get-VhciAllRestorePoints.ps1')
+    . (Join-Path $moduleRoot 'Private/Measure-VhciStorageSize.ps1')
     . $PSCommandPath.Replace('.Tests.ps1', '.ps1')
 }
 
@@ -733,6 +737,52 @@ Describe 'Performance gate: sweep triggers on unrecognized job types' {
         $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq 'VMwareJob' }
         $Row.OnDiskGB     | Should -Be 2
         $Row.OriginalSize | Should -Be 5GB
+    }
+
+    It 'counts a backup file shared by two VMs once in OnDiskGB (#315)' {
+        $Shared = [guid]::NewGuid()
+        Mock Get-VBRJob -MockWith {
+            @( (script:New-FakeJob -Name 'SharedFileJob' -TypeToString 'VMware Backup' -LastBackup ([PSCustomObject]@{ Id = [guid]::NewGuid() })) )
+        }
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -ne $Backup) {
+                @( (script:New-FakeRestorePoint -ObjectId ([guid]::NewGuid()) -BackupSize 10GB -StorageId $Shared),
+                   (script:New-FakeRestorePoint -ObjectId ([guid]::NewGuid()) -BackupSize 10GB -StorageId $Shared) )
+            } else { @() }
+        }
+        Get-VhcJob
+        ($script:CapturedJobRows | Where-Object { $_.Name -eq 'SharedFileJob' }).OnDiskGB | Should -Be 10
+    }
+
+    It 'adds shared and per-machine files correctly in OnDiskGB (#315)' {
+        $Shared = [guid]::NewGuid()
+        Mock Get-VBRJob -MockWith {
+            @( (script:New-FakeJob -Name 'MixedFileJob' -TypeToString 'VMware Backup' -LastBackup ([PSCustomObject]@{ Id = [guid]::NewGuid() })) )
+        }
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -ne $Backup) {
+                @( (script:New-FakeRestorePoint -ObjectId ([guid]::NewGuid()) -BackupSize 10GB -StorageId $Shared),
+                   (script:New-FakeRestorePoint -ObjectId ([guid]::NewGuid()) -BackupSize 10GB -StorageId $Shared),
+                   (script:New-FakeRestorePoint -ObjectId ([guid]::NewGuid()) -BackupSize 4GB) )
+            } else { @() }
+        }
+        Get-VhcJob
+        ($script:CapturedJobRows | Where-Object { $_.Name -eq 'MixedFileJob' }).OnDiskGB | Should -Be 14
+    }
+
+    It 'logs how many backup files a job''s restore points are in (#315)' {
+        $Shared = [guid]::NewGuid()
+        Mock Get-VBRJob -MockWith {
+            @( (script:New-FakeJob -Name 'LogJob' -TypeToString 'VMware Backup' -LastBackup ([PSCustomObject]@{ Id = [guid]::NewGuid() })) )
+        }
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -ne $Backup) {
+                @( (script:New-FakeRestorePoint -BackupSize 1GB -StorageId $Shared),
+                   (script:New-FakeRestorePoint -BackupSize 1GB -StorageId $Shared) )
+            } else { @() }
+        }
+        Get-VhcJob
+        Should -Invoke Write-LogFile -ParameterFilter { $Message -like "Job: LogJob - 2 restore points in 1 backup files*" }
     }
 
     It 'falls back to the per-job method for every job when the sweep itself throws' {
@@ -2178,6 +2228,24 @@ Describe 'Stale-ObjectId guard: GetObjectsInJob() cross-reference' {
         $stale | Should -HaveCount 1
         $stale[0].CurrentJobId | Should -Be $FakeJob.Id.ToString()
         $stale[0].RestorePoints[0].Name | Should -Be 'STALE'
+    }
+
+    It 'keeps a file shared by an active and a removed VM with the job, and records it as active (#315)' {
+        $CurrentId = [guid]'99999999-9999-9999-9999-999999999981'
+        $StaleId   = [guid]'99999999-9999-9999-9999-999999999982'
+        $Shared    = [guid]'99999999-9999-9999-9999-999999999983'
+        $FakeJob = script:New-FakeJob -Name 'Shared - Sweep' -TypeToString 'HPE Morpheus VME Backup' -ObjectsInJobIds @($CurrentId)
+        Mock Get-VBRJob -MockWith { @($FakeJob) }
+        $CurrentPoint = script:New-FakeRestorePoint -Name 'CURRENT' -ObjectId $CurrentId -BackupSize 50GB -StorageId $Shared -SourceJob $FakeJob
+        $StalePoint   = script:New-FakeRestorePoint -Name 'STALE'   -ObjectId $StaleId   -BackupSize 50GB -StorageId $Shared -SourceJob $FakeJob
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -eq $Backup) { @($CurrentPoint, $StalePoint) } else { @() }
+        }
+
+        Get-VhcJob -Experiments | Out-Null
+
+        ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Shared - Sweep' }).OnDiskGB | Should -Be 50
+        $script:VhcOrphanedSupersededCache.ActiveStorageIds.Contains($Shared.ToString()) | Should -BeTrue
     }
 
     It 'known bug: R2 - does not flag VMs that live only inside a container job object (host/folder/tag/cluster) as StaleObject' {
