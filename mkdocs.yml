@@ -59,6 +59,7 @@ markdown_extensions:
 nav:
   - Home: index.md
   - Getting Started: getting-started.md
+  - FAQ: faq.md
   - Features: features.md
   - Changelog: changelog.md
   - Feature Timeline: timeline.md
