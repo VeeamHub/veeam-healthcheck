@@ -31,8 +31,14 @@ on:
 jobs:
   test-crossplatform:
     strategy:
+      fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        # macOS runs after merge (push to master/dev), not on PRs. GitHub's hosted
+        # macOS arm64 pool is capacity-limited: on 2026-12-11 three PR runs never got
+        # a runner and were cancelled after 15 minutes ("The job was not acquired by
+        # Runner of type hosted even after multiple attempts"), which held merges
+        # with no test having run. Ubuntu covers the non-Windows path on every PR.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest"]' || '["ubuntu-latest","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
 
     steps:
