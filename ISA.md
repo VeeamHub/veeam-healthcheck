@@ -122,6 +122,7 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 - [x] **ISC-64**: The FAQ entry on output locations gives the report, JSON, per-job, CSV, log and key-file paths under `<outdir>`, the `/outdir=<path>` form, and the releases that fixed `/outdir` for the log and key file (3.0.1.169) and the GUI log folder (3.1.0).
 - [x] **ISC-65**: The FAQ entry on MFA quotes the error, states that Veeam PowerShell does not support MFA-enabled accounts and that `/silent` exits 4, and gives the fix: an account with the Backup Administrator role and no MFA; it names 3.0.1.131 for the Console path on non-default installs.
 - [x] **ISC-66**: The FAQ entry on immutability explains the v13 property removal (fixed in 3.0.1.101 by `GetImmutabilitySettings().IsEnabled`) and that the SOBR capacity-tier columns say nothing about performance extents.
+- [x] **ISC-68**: README Quick Start, README Requirements, Getting Started Requirements and the FAQ give one answer to where Health Check runs: the VBR or VB365 server, or a Windows machine with that product's Console at the server's build using `/host=` and `/vbr` or `/vb365`; the FAQ entry names the PowerShell module each product loads.
 - [x] **ISC-67**: The Getting Started Troubleshooting table points to the hang, wrong-numbers, PDF and PowerPoint, PowerShell version and MFA entries, each link landing on its FAQ anchor, and `mkdocs build --strict` passes.
 
 ## Test Strategy
@@ -191,6 +192,7 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 | ISC-64 | docs | Output entry read against `CVariables.cs`, `CHtmlExporter.cs`, `CLogger.cs`, `IndividualJobSessionsHelper.cs` and `CArgsParser.cs` | paths and flag form match | MkDocs + code read |
 | ISC-65 | docs | MFA entry read against `CCollections.cs`, `SilentExit.cs` and the changelog | message, exit code and fix release match | MkDocs + code read |
 | ISC-66 | docs | Immutability entry read against `Get-VhcRepository.ps1` and `git show v3.0.1.95` versus `v3.0.1.101` | fix release confirmed | MkDocs + git |
+| ISC-68 | docs | FAQ entry read against `CClientFunctions.cs` (service-based detection), `PSInvoker.cs` and `Collect-VB365Data.ps1` (`Import-Module Veeam.Archiver.PowerShell`, `Connect-VBOServer -Server`); grep of README and docs for "Veeam server" wording; `mkdocs build --strict` | one consistent answer, builds clean | MkDocs + code read |
 | ISC-67 | docs | `mkdocs build --strict`; each new Troubleshooting link resolved to an anchor in the built site | builds clean, anchors present | MkDocs |
 
 ## Features
@@ -212,7 +214,7 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 | Import mode | `/import:<path>` — bypass collection, render from prior CSV. | ISC-13, ISC-39 | Data processing | yes |
 | CI/CD | `.github/workflows/ci-cd.yaml`, `codeql.yml`, `crossplatform-tests.yml` — build, .NET tests, Pester tests, CodeQL, verify-vhc. | ISC-1, ISC-2, ISC-3, ISC-5, ISC-6, ISC-29, ISC-29.1, ISC-31 | — | yes |
 | Cross-platform test slice | `vHC/VhcXTests.CrossPlatform/` — portable unit tests for logic that doesn't need the main project's Windows-targeted dependencies. | ISC-4 | — | yes |
-| Documentation site | MkDocs Material at `docs/` deployed to GitHub Pages via CI. | ISC-53 to ISC-67 | — | yes |
+| Documentation site | MkDocs Material at `docs/` deployed to GitHub Pages via CI. | ISC-53 to ISC-68 | — | yes |
 
 ## Decisions
 
