@@ -35,6 +35,10 @@ function Invoke-VhciTolerantEnumeration {
         Optional scriptblock taking one name, returning that single object, e.g.
         { param($Name) Get-VBRUnstructuredBackupJob -Name $Name }. Only used when the
         listing was aborted.
+    .Parameter NonTerminatingErrors
+        Optional list. When given, a non-terminating error that is not a missing repository is
+        added to it instead of being rethrown, and the objects Veeam did return are kept. The
+        caller decides what to log. A terminating error is still rethrown.
     .Parameter ObjectNames
         Names of the objects expected from the listing (from job discovery). Names already
         returned by the aborted listing are not read again.
@@ -47,7 +51,8 @@ function Invoke-VhciTolerantEnumeration {
         [Parameter(Mandatory)] [string]$ObjectType,
         [Parameter(Mandatory)] [string]$Collector,
         [Parameter(Mandatory = $false)] [scriptblock]$PerObjectCommand,
-        [Parameter(Mandatory = $false)] [string[]]$ObjectNames = @()
+        [Parameter(Mandatory = $false)] [string[]]$ObjectNames = @(),
+        [Parameter(Mandatory = $false)] [System.Collections.Generic.List[object]]$NonTerminatingErrors
     )
 
     $items        = [System.Collections.Generic.List[object]]::new()
@@ -77,7 +82,10 @@ function Invoke-VhciTolerantEnumeration {
     }
 
     # A real failure still fails the collector, exactly as it did before.
-    if ($otherErrors.Count -gt 0) { throw $otherErrors[0] }
+    if ($otherErrors.Count -gt 0) {
+        if ($null -eq $NonTerminatingErrors) { throw $otherErrors[0] }
+        foreach ($otherError in $otherErrors) { $NonTerminatingErrors.Add($otherError) }
+    }
 
     $abortRepoId = $null
     if ($null -ne $terminating) {
