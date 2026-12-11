@@ -13,7 +13,91 @@ checksums, and scan results.
 
 ## [Unreleased]
 
+### Added
+
+- KPI cards: both HTML reports open with one row of headline numbers under the page header. VBR shows jobs, protected
+  workloads, session success over the report window, repositories and capacity, license use, and the security score
+  when compliance data exists. VB365 shows organizations, backup jobs, job-session success, protected users, license
+  use and repositories. The VBR license card adds up every license row. The VB365 Repositories card turns red when
+  any local repository is out of sync or invalid, the same rows the Local Repositories table highlights. A card with
+  no data shows N/A; scrubbed reports show the same numbers and no names.
+- `SECURITY.md`: how to report a vulnerability privately, what the tool reads and writes, how releases are
+  built, how to verify a download, and the known gaps.
+- VBR Locations: collection now reads the geographic Locations defined in Veeam Backup & Replication
+  (`Get-VBRLocation`, VBR 12.1 and later) and the managed servers, proxies, scale-out repositories, extents and
+  repositories assigned to each, and writes them to `_Locations.csv`. The Managed Servers, Proxies, SOBR, SOBR Extents and
+  Repositories tables each get a Location column when at least one of their rows has a location (a proxy with no
+  location of its own shows its host's), and a Locations section under Infrastructure lists every location and what is assigned to
+  it. Names are anonymized in scrubbed reports. Missing or unreadable location data leaves the column out and never
+  stops the report. Read-only.
+
+### Changed
+
+- The VB365 HTML report now uses the same layout as the VBR report: sidebar navigation, page header, collapsible
+  section cards, the Expand / Collapse All toolbar button and footer. Job Statistics, Processing Statistics and Job
+  Sessions start collapsed. PDF and PowerPoint exports open every collapsed card, and the PowerPoint cover reads the
+  organization and date from the page header.
+- The VBR User Roles table no longer shows a Description column. VBR does not expose a description for role
+  assignments, so the column was always blank.
+- The `proxies` section of the JSON export uses new column names that match the values in each row:
+  `IsOnHost`, `NetBufferSize`, `MaxConcurrentJobs` and `IsHvOffload` are replaced by `FailoverToNetwork`,
+  `ChassisType`, `CachePath`, `CacheSize` and `IsDisabled`. Anything that reads those keys needs updating.
+
+### Removed
+
+- The release package no longer ships the developer validation harness (`vHC-VbrConfig\Validation`) or the
+  module's Pester test files.
+
 ### Fixed
+
+- Job backup data size and source size include restore points for objects removed from the job again (for
+  example, a VM taken out of a job whose older restore points are still on disk), as in 3.0.1.193. 3.1.0 left
+  them out to list them in the Orphaned & Superseded Backups section, which is hidden by default. That split,
+  and the full restore point scan it forced on every run, now happen only when `VHC_EXPERIMENTS` is set.
+- Importing CSVs with `/import` now produces only the report for the product the files came from. A VB365
+  import no longer also writes an empty VBR report, and a VBR import no longer writes a VB365 report.
+- A complete VB365 export is no longer reported as missing a critical file (`LocalRepositories.csv`).
+- VB365 report: Jobs rows after a job with no organization are no longer dropped, unscheduled jobs get their
+  warning shading, the license row renders when 0 licenses are assigned, Controllers rows with a short OS string
+  are no longer dropped, repository and object storage free-space shading now applies, and expired
+  certificates on the Security table are flagged.
+- VB365 report: tooltips on the Organizations and Object Storage tables that were missing are back.
+- PowerPoint export now carries every table row and uses the report's visible section headings as slide
+  titles.
+- `/pdf` no longer crashes the process (exit code 134) when the PDF engine is unavailable, such as off
+  Windows.
+- A PDF export failure no longer stops the PowerPoint export, and a PowerPoint failure no longer skips
+  opening the report. Each failed format is logged as an error, and the HTML report is still reported as
+  written.
+- A second PDF export in the same session (for example, running two reports from the GUI) no longer hangs
+  for five minutes. The PDF engine can only be started once per process, so it is now shared.
+- CSV files are no longer left locked after they are read.
+- Remote VBR runs now report the configuration database type (MS SQL or PostgreSQL) instead of "Unknown",
+  read from the VBR REST API.
+- VB365 collection now records the real free-space percentage for local repositories instead of 0.00 %.
+- Scrubbed reports now anonymize the CDP proxy cache path.
+- Anonymized job session reports (`vHC-AnonymousReport/JobSessionReports/`) no longer show the real job name in their heading. The heading now carries the same token as the file name, per-machine child rows are scrubbed from their real name, and each file goes through the same final scrub pass as the main report.
+- Scrubbed reports no longer keep real names that start like a scrub token (for example a job named `Job_Nightly` or a server named `Server_01`). Only tokens the scrubber issued itself pass through unchanged.
+- Collection no longer loses `_nasBackup.csv`, `_nasBCJ.csv` or the restore-point sizing sweep when a job or backup references a repository that was deleted ("Unable to find repository id"). The broken object is skipped with a warning and everything else is collected; the skipped objects are listed in `_BrokenRepositoryReferences.csv`. The restore-point sweep also skips any single backup it cannot read (for example an encrypted or plug-in backup) with a warning instead of failing as a whole, `_nasBackup.csv` always carries its size columns, and Job Info shows 0 instead of failing when a CSV lacks them.
+- Job Info no longer stops rendering when a NAS backup job has no matching row in `_nasBackup.csv`; the later job sections and the Tape and Entra tables now appear.
+- Job Info reads NAS on-disk and source sizes in the machine's own number format, so on a machine that uses a comma for decimals (for example German or French) `256,75` shows as 256.75 GB instead of 25675; a `_nasBackup.csv` with `.` decimals still reads correctly there.
+- Sizes and durations read correctly from CSVs collected on a machine that uses a decimal comma (for example German or French), including with `/import` on another machine. Job on-disk sizes, NAS sizes and totals, the security compliance scan duration and VB365 repository free-space highlights no longer come out many times too large or as 0, and Server Sizing warnings (cores, RAM, suggested tasks) are the same as for a decimal-point collection.
+- VB365: the license and certificate expiry dates are now collected as `yyyy-MM-dd`, so their highlight no longer depends on the date format of the machine that collected the data or built the report. A date that can't be read is shown without a highlight instead of as expired; CSVs from older builds still parse. ([#318](https://github.com/VeeamHub/veeam-healthcheck/issues/318))
+
+### Security
+
+- Release zips now carry a signed build-provenance attestation. Verify one with
+  `gh attestation verify <zip> --repo VeeamHub/veeam-healthcheck`.
+- The HTML report no longer loads the Inter font from Google Fonts, so opening a report makes no network
+  request.
+- Manual releases can no longer skip the VirusTotal scan, and a scan that is not clean now blocks the release.
+- Passwords for remote and credentialed runs (`/remote`, `/host=`, `/savecreds`, `/credfile=`) are no longer
+  passed to PowerShell on the command line, where other local processes and process-creation auditing
+  (event 4688, Sysmon) could read them. They now reach the collector through its environment, and the
+  collector clears them once read. The `-Password` and `-PasswordBase64` script parameters still work for
+  manual runs.
+
+
 
 - Orphaned & Superseded Backups (experimental): a chain is no longer called Orphaned while a sibling chain under the same parent backup was written within the active-chain window; Superseded groups (removed objects, suppressed matches) still being written are reported as still being written instead of reclaimable; and jobs that mix an explicit VM with a host, folder, tag, cluster or protection-group entry no longer have the VMs inside that container flagged as removed.
 

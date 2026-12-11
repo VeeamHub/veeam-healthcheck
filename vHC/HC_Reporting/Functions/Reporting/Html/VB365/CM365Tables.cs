@@ -1,8 +1,10 @@
 ﻿// Copyright (c) 2021, Adam Congdon <adam.congdon2@gmail.com>
 // MIT License
 using System;
+using System.Globalization;
 using System.Linq;
 using VeeamHealthCheck.Functions.Reporting.CsvHandlers;
+using VeeamHealthCheck.Functions.Reporting.DataTypes;
 using VeeamHealthCheck.Functions.Reporting.Html.Shared;
 using VeeamHealthCheck.Resources.Localization.VB365;
 using VeeamHealthCheck.Shared;
@@ -20,12 +22,42 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
         {
         }
 
+        internal static bool TryParseExpiryDate(string value, out DateTime expiry)
+        {
+            expiry = DateTime.MinValue;
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return false;
+            }
+
+            if (DateTime.TryParseExact(value.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out expiry))
+            {
+                return true;
+            }
+
+            expiry = CDataTypesParser.TryParseDateTime(value, CultureInfo.CurrentCulture);
+            return expiry != DateTime.MinValue;
+        }
+
+        internal static int ExpiryShade(string value, DateTime now)
+        {
+            if (!TryParseExpiryDate(value, out DateTime expiry))
+            {
+                return 0;
+            }
+
+            if (expiry < now)
+            {
+                return 1;
+            }
+
+            return expiry < now.AddDays(60) ? 3 : 0;
+        }
+
         public string Globals()
         {
-            string s = "<div class=\"global\" id=\"global\">";
-            s += this.form.CollapsibleButton("Global Configuration");
-            s += "<br>";
-            s += "<table border=\"1\"><tr>";
+            string s = this.form.SectionCardStart("global", "Global Configuration");
+            s += "<table><thead><tr>";
             s += this.form.TableHeader(Vb365ResourceHandler.GlobalColHeadLicStatus, "License Status");
             s += this.form.TableHeader(Vb365ResourceHandler.GlobalColHeadLicExp, "License Expiry");
             s += this.form.TableHeader(Vb365ResourceHandler.GlobalColHeadSupExp, "Support Expiry");
@@ -40,7 +72,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader(Vb365ResourceHandler.GlobalColHeadNotifyEnabled, Vb365ResourceHandler.GlobalNotificationEnabledTT);
             s += this.form.TableHeader(Vb365ResourceHandler.GlobalColHeadNotifyOn, Vb365ResourceHandler.GlobalNotifyOnTT);
             s += this.form.TableHeader(Vb365ResourceHandler.GlobalColHeadAutoUpdate, "Automatic Updates?");
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             try
             {
                 var global = this.csv.GetDynamicVboGlobal();
@@ -50,24 +83,14 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
                     // parse lic to int:
                     decimal.TryParse(gl.LicensedFor, out decimal licFor);
                     decimal.TryParse(gl.LicensesUsed, out decimal licUsed);
-                    decimal percentUsed = licUsed / licFor * 100;
 
-                    DateTime.TryParse(gl.LicenseExpiry, out DateTime expireDate);
+                    int licenseExpiryShade = ExpiryShade(gl.LicenseExpiry, DateTime.Now);
 
                     s += this.form.TableData(gl.LicenseStatus, string.Empty);
 
-                    if (expireDate < DateTime.Now)
-                    {
-                        s += this.form.TableData(gl.LicenseExpiry, string.Empty, 1);
-                    }
-                    else if (expireDate < DateTime.Now.AddDays(60))
-                    {
-                        s += this.form.TableData(gl.LicenseExpiry, string.Empty, 3);
-                    }
-                    else
-                    {
-                        s += this.form.TableData(gl.LicenseExpiry, string.Empty);
-                    }
+                    s += licenseExpiryShade == 0
+                        ? this.form.TableData(gl.LicenseExpiry, string.Empty)
+                        : this.form.TableData(gl.LicenseExpiry, string.Empty, licenseExpiryShade);
 
 
                     s += this.form.TableData(gl.SupportExpiry, string.Empty);
@@ -85,11 +108,11 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
                     s += this.form.TableData(CGlobals.Scrub ? CGlobals.Scrubber.ScrubItem(gl.LicenseContact, Scrubber.ScrubItemType.Item) : gl.LicenseContact, string.Empty);
                     s += this.form.TableData(gl.LicensedFor, string.Empty);
 
-                    if (percentUsed > 95)
+                    if (licUsed > licFor * 0.95m)
                     {
                         s += this.form.TableData(gl.LicensesUsed, string.Empty, 1);
                     }
-                    else if (percentUsed > 90)
+                    else if (licUsed > licFor * 0.90m)
                     {
                         s += this.form.TableData(gl.LicensesUsed, string.Empty, 3);
                     }
@@ -128,20 +151,18 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</tr></table>";
+            s += "</tr>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // summary
             // s += _summary.GlobalSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365Proxies()
         {
-            string s = "<div class=\"proxies\" id=\"proxies\">";
-            s += this.form.header2("Proxies");
-            s += "<br>";
-            s += "<table border=\"1\"><tr>";
+            string s = this.form.SectionCardStart("proxies", "Proxies");
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("Proxy Name", string.Empty);
             s += this.form.TableHeader("Description", string.Empty);
             s += this.form.TableHeader("Threads", string.Empty);
@@ -157,7 +178,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("CPUs", Vb365ResourceHandler.proxyTTCPUs);
             s += this.form.TableHeader("Extended Logging?", string.Empty);
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             try
             {
                 var global = this.csv.GetDynamicVboProxies().ToList();
@@ -336,19 +358,16 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.ProxySummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365Repos()
         {
-            string s = "<div class=\"repos\" id=\"repos\">";
-            s += this.form.header2("Repositories");
-            s += "<br>";
-            s += "<table border=\"1\"><tr>";
+            string s = this.form.SectionCardStart("repos", "Repositories");
+            s += "<table><thead><tr>";
             s += this.form.TableHeader(Vb365ResourceHandler.RepoColumn1, Vb365ResourceHandler.RepoColumnTT1);
             s += this.form.TableHeader(Vb365ResourceHandler.RepoColumn2, Vb365ResourceHandler.RepoColumnTT2);
             s += this.form.TableHeader(Vb365ResourceHandler.RepoColumn3, Vb365ResourceHandler.RepoColumnTT3);
@@ -364,7 +383,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader(Vb365ResourceHandler.RepoColumn13, Vb365ResourceHandler.RepoColumnTT13);
             s += this.form.TableHeader(Vb365ResourceHandler.RepoColumn14, Vb365ResourceHandler.RepoColumnTT14);
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             try
             {
                 var global = this.csv.GetDynamicVboRepo().ToList();
@@ -398,18 +418,22 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
                     }
 
 
-                    double.TryParse(g.Free, out double freeSpace);
-                    double.TryParse(g.Capacity, out double capacity);
-
-                    if (freeSpace / capacity * 100 < 10)
+                    string free = g.Free;
+                    string capacityText = g.Capacity;
+                    // The collector's displayed percentage can be zero even when space is free.
+                    if (CsvNumber.TryParseFormatted(free, out double freeSpace)
+                        && CsvNumber.TryParseFormatted(capacityText, out double capacity)
+                        && capacity > 0)
                     {
-                        freeShade = 3;
-                    }
-
-
-                    if (freeSpace / capacity * 100 < 5)
-                    {
-                        freeSpace = 1;
+                        double freePercent = freeSpace / capacity * 100;
+                        if (freePercent < 5)
+                        {
+                            freeShade = 1;
+                        }
+                        else if (freePercent < 10)
+                        {
+                            freeShade = 3;
+                        }
                     }
 
 
@@ -419,7 +443,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
                     }
 
 
-                    if (g.State.Contains("Out of Sync") || g.State.Contains("Invalid"))
+                    if (CVb365KpiRow.RepoStateIsDanger(g.State))
                     {
                         stateShade = 1;
                     }
@@ -455,19 +479,16 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
            // s += _summary.RepoSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365Rbac()
         {
-            string s = "<div class=\"rbac\" id=\"rbac\">";
-            s += this.form.header2("RBAC Roles Info");
-            s += "<br>";
-            s += "<table border=\"1\"><tr>";
+            string s = this.form.SectionCardStart("rbac", "RBAC Roles Info");
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("Name", string.Empty);
             s += this.form.TableHeader("Description", string.Empty);
             s += this.form.TableHeader("Role Type", string.Empty);
@@ -475,7 +496,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("Selected Items", string.Empty);
             s += this.form.TableHeader("Excluded Items", string.Empty);
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
 
             try
             {
@@ -504,23 +526,21 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.RbacSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365Security()
         {
-            string s = "<div class=\"sec\" id=\"sec\">";
-            s += this.form.header2("Security Info");
-            s += "<br>";
-            s += "<table border=\"1\"><tr>";
+            string s = this.form.SectionCardStart("sec", "Security Info");
+            s += "<table><thead><tr>";
             s += this.form.TableHeader(Vb365ResourceHandler.SecurityTableColumn1, "Win. Firewall Enabled?");
             s += this.form.TableHeader(Vb365ResourceHandler.SecurityTableColumn2, "Internet proxy?");
             s += this.form.TableHeader("RBAC Roles Defined", string.Empty);
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
 
             try
             {
@@ -576,70 +596,12 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
                     }
 
 
-                    int serverDateShade = 0;
-                    int apiDateShade = 0;
-                    int tenantDateShade = 0;
-                    int portalDateShade = 0;
-                    int operatorDateShade = 0;
-
-                    DateTime.TryParse(g.ServerCertExpires, out DateTime sCertExpiry);
-                    DateTime.TryParse(g.APICertExpires, out DateTime aCertExpiry);
-                    DateTime.TryParse(g.TenantAuthCertExpires, out DateTime tCertExpiry);
-                    DateTime.TryParse(g.RestorePortalCertExpires, out DateTime pCertExpiry);
-                    DateTime.TryParse(g.OperatorAuthCertExpires, out DateTime oCertExpiry);
-
-                    if (sCertExpiry < DateTime.Now)
-                    {
-                        serverDateShade = 1;
-                    }
-
-
-                    if (sCertExpiry > DateTime.Now && sCertExpiry < DateTime.Now.AddDays(60))
-                    {
-                        serverDateShade |= 3;
-                    }
-
-
-                    if (aCertExpiry < DateTime.Now)
-                    {
-                        apiDateShade = 1;
-                    }
-
-
-                    if (aCertExpiry > DateTime.Now && aCertExpiry < DateTime.Now.AddDays(60))
-                    {
-                        apiDateShade |= 3;
-                    }
-
-                    if (tCertExpiry < DateTime.Now)
-                    {
-                        tenantDateShade = 1;
-                    }
-
-                    if (tCertExpiry > DateTime.Now && tCertExpiry < DateTime.Now.AddDays(60))
-                    {
-                        tenantDateShade |= 3;
-                    }
-
-                    if (pCertExpiry < DateTime.Now)
-                    {
-                        portalDateShade = 1;
-                    }
-
-                    if (pCertExpiry > DateTime.Now && pCertExpiry < DateTime.Now.AddDays(60))
-                    {
-                        portalDateShade |= 3;
-                    }
-
-                    if (oCertExpiry < DateTime.Now)
-                    {
-                        operatorDateShade = 1;
-                    }
-
-                    if (oCertExpiry > DateTime.Now && oCertExpiry < DateTime.Now.AddDays(60))
-                    {
-                        operatorDateShade |= 3;
-                    }
+                    DateTime now = DateTime.Now;
+                    int serverDateShade = ExpiryShade(g.ServerCertExpires, now);
+                    int apiDateShade = ExpiryShade(g.APICertExpires, now);
+                    int tenantDateShade = ExpiryShade(g.TenantAuthCertExpires, now);
+                    int portalDateShade = ExpiryShade(g.RestorePortalCertExpires, now);
+                    int operatorDateShade = ExpiryShade(g.OperatorAuthCertExpires, now);
 
 
                     if (CGlobals.Scrub)
@@ -657,19 +619,21 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
                     s += this.form.TableData(rbacRowsCount.ToString(), string.Empty);
                     s += "</tr>";
 
-                    s += "</table><table border =\"1\"><tr><br/>";
+                    s += "</tbody></table><table><thead><tr>";
                     s += this.form.TableHeader(Vb365ResourceHandler.SecurityTable2Column1, Vb365ResourceHandler.securityTTServices);
                     s += this.form.TableHeader(Vb365ResourceHandler.SecurityTable2Column2, string.Empty);
                     s += this.form.TableHeader(Vb365ResourceHandler.SecurityTable2Column3, Vb365ResourceHandler.securityTTPort);
                     s += this.form.TableHeader(Vb365ResourceHandler.SecurityTable2Column4, Vb365ResourceHandler.securityTTCert);
                     s += this.form.TableHeader(Vb365ResourceHandler.SecurityTable2Column5, string.Empty);
                     s += this.form.TableHeader(Vb365ResourceHandler.SecurityTable2Column6, string.Empty);
-                    s += "</tr><tr>";
+                    s += this.form.TableHeaderEnd();
+                    s += this.form.TableBodyStart();
+                    s += "<tr>";
                     s += this.form.TableData("Server", string.Empty);
                     s += this.form.TableData(string.Empty, string.Empty);// enabled
                     s += this.form.TableData(string.Empty, string.Empty);// port
                     s += this.form.TableData(serverCert, string.Empty);// cert
-                    s += this.form.TableData(g.ServerCertExpires, string.Empty);// expires
+                    s += this.form.TableData(g.ServerCertExpires, string.Empty, serverDateShade);// expires
                     s += this.form.TableData(g.ServerCertSelfSigned, string.Empty, serverCertSignShade);// self signed
                     s += "</tr><tr>";
 
@@ -677,21 +641,21 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
                     s += this.form.TableData(g.APIEnabled, string.Empty);
                     s += this.form.TableData(g.APIPort, string.Empty);
                     s += this.form.TableData(apiCert, string.Empty);
-                    s += this.form.TableData(g.APICertExpires, string.Empty);
+                    s += this.form.TableData(g.APICertExpires, string.Empty, apiDateShade);
                     s += this.form.TableData(g.APICertSelfSigned, string.Empty, apiCertSignShade);
                     s += "</tr><tr>";
                     s += this.form.TableData("Tenant Auth", string.Empty);
                     s += this.form.TableData(g.TenantAuthEnabled, string.Empty);
                     s += this.form.TableData(string.Empty, string.Empty);
                     s += this.form.TableData(tenantCert, string.Empty);
-                    s += this.form.TableData(g.TenantAuthCertExpires, string.Empty);
+                    s += this.form.TableData(g.TenantAuthCertExpires, string.Empty, tenantDateShade);
                     s += this.form.TableData(g.TenantAuthCertSelfSigned, string.Empty, tenantCertSignShade);
                     s += "</tr><tr>";
                     s += this.form.TableData("Restore Portal", string.Empty);
                     s += this.form.TableData(g.RestorePortalEnabled, string.Empty);
                     s += this.form.TableData(string.Empty, string.Empty);
                     s += this.form.TableData(portalCert, string.Empty);
-                    s += this.form.TableData(g.RestorePortalCertExpires, string.Empty);
+                    s += this.form.TableData(g.RestorePortalCertExpires, string.Empty, portalDateShade);
                     s += this.form.TableData(g.RestorePortalCertSelfSigned, string.Empty, portalCertSignShade);
                     s += "</tr>";
                     s += "</tr><tr>";
@@ -699,7 +663,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
                     s += this.form.TableData(g.OperatorAuthEnabled, string.Empty);
                     s += this.form.TableData(string.Empty, string.Empty);
                     s += this.form.TableData(operatorCert, string.Empty);
-                    s += this.form.TableData(g.OperatorAuthCertExpires, string.Empty);
+                    s += this.form.TableData(g.OperatorAuthCertExpires, string.Empty, operatorDateShade);
                     s += this.form.TableData(g.OperatorAuthCertSelfSigned, string.Empty, operatorCertSignShade);
                     s += "</tr>";
                 }
@@ -708,19 +672,16 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.SecSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365Controllers()
         {
-            string s = "<div class=\"controller\" id=\"controller\">";
-            s += this.form.header2("Backup Server");
-            s += "<br>";
-            s += "<table border=\"1\"><tr>";
+            string s = this.form.SectionCardStart("controller", "Backup Server");
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("VB365 Version", "VB365 Version");
             s += this.form.TableHeader("OS Version", "OS Version");
             s += this.form.TableHeader("RAM", "RAM");
@@ -738,7 +699,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("VM SKU", "VM SKU");
             s += this.form.TableHeader("VM Size", "VM Size");
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             try
             {
                 var global = this.csv.GetDynVboController().ToList();
@@ -824,19 +786,18 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
                     }
 
                     string[] osVersionString = osVersion.Split();
-                    string[] osVersionNumbers = osVersionString[3].Split(".");
-                    int.TryParse(osVersionNumbers[0], out int osversion);
-                    int.TryParse(osVersionNumbers[1], out int osSubVersion);
                     int osShade = 0;
-                    if (osversion < 10)
+                    if (osVersionString.Length > 3 && Version.TryParse(osVersionString[3], out Version osversion))
                     {
-                        osShade = 3;
-                    }
+                        if (osversion.Major < 10)
+                        {
+                            osShade = 3;
+                        }
 
-
-                    if (osversion == 6 && osSubVersion < 2)
-                    {
-                        osShade = 1;
+                        if (osversion.Major == 6 && osversion.Minor < 2)
+                        {
+                            osShade = 1;
+                        }
                     }
 
 
@@ -888,19 +849,16 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.ControllerSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365ControllerDrives()
         {
-            string s = "<div class=\"controllerdrives\" id=\"controllerdrives\">";
-            s += this.form.header2("Backup Server Disks");
-            s += "<br>";
-            s += "<table border=\"1\"><tr>";
+            string s = this.form.SectionCardStart("controllerdrives", "Backup Server Disks");
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("Friendly Name", "Friendly Name");
             s += this.form.TableHeader("DeviceId", Vb365ResourceHandler.BkpSrvDisksDeviceIdTT);
             s += this.form.TableHeader("Bus Type", "Bus Type");
@@ -913,7 +871,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("Health Status", "Health Status");
             s += this.form.TableHeader("Boot Drive", "Boot Drive");
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             try
             {
                 var global = this.csv.GetDynVboControllerDriver().ToList();
@@ -1015,22 +974,19 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.ControllerDrivesSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365JobSessions()
         {
-            string s = "<div class=\"jobsessions\" id=\"jobsessions\">";
-            s += this.form.header2("Job Sessions");
+            string s = this.form.SectionCardStart("jobsessions", "Job Sessions", false);
 
             // s += "<br>";
-            s += this.form.CollapsibleButton("Show Job Sessions");
 
-            s += "<table border=\"1\" style=\"display: none;\"><tr>";
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("Name", "Name");
             s += this.form.TableHeader("Status", "Status");
             s += this.form.TableHeader("Start Time", "Start Time");
@@ -1039,7 +995,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("Avg. Throughput", "Avg. Throughput");
             s += this.form.TableHeader("Log", "Log");
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
 
             try
             {
@@ -1071,21 +1028,18 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.JobSessSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365ProcStats()
         {
-            string s = "<div class=\"procstats\" id=\"procstats\">";
-            s += this.form.header2("Processing Statistics");
+            string s = this.form.SectionCardStart("procstats", "Processing Statistics", false);
 
             // s += "<br>";
-            s += this.form.CollapsibleButton("Show Processing Stats");
-            s += "<table border=\"1\" style=\"display: none;\"><tr>";
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("Name", string.Empty);
             s += this.form.TableHeader("Operation", string.Empty);
             s += this.form.TableHeader("Time (latest)", string.Empty);
@@ -1095,7 +1049,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("Time (Max)", string.Empty);
             s += this.form.TableHeader("Time (90%)", string.Empty);
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             try
             {
                 var global = this.csv.GetDynamicVboProcStat().ToList();
@@ -1125,21 +1080,18 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.JobStatSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365JobStats()
         {
-            string s = "<div class=\"jobstats\" id=\"jobstats\">";
-            s += this.form.header2("Job Statistics");
+            string s = this.form.SectionCardStart("jobstats", "Job Statistics", false);
 
             // s += "<br>";
-            s += this.form.CollapsibleButton("Show Job Stats");
-            s += "<table border=\"1\" style=\"display: none;\"><tr>";
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("Name", "Name");
             s += this.form.TableHeader("Average Duration (hh:mm:ss)", "Average Duration (hh:mm:ss)");
             s += this.form.TableHeader("Max Duration (hh:mm:ss)", "Max Duration (hh:mm:ss)");
@@ -1153,7 +1105,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("Job Avg Throughput", "Job Avg Throughput");
             s += this.form.TableHeader("Job Avg Processing Rate", "Job Avg Processing Rate");
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             try
             {
                 var global = this.csv.GetDynVboJobStats().ToList();
@@ -1184,19 +1137,16 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.JobStatSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365ObjectRepos()
         {
-            string s = "<div class=\"objrepo\" id=\"objrepo\">";
-            s += this.form.header2("Object Storage");
-            s += "<br>";
-            s += "<table border=\"1\"><tr>";
+            string s = this.form.SectionCardStart("objrepo", "Object Storage");
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("Name", "Name");
             s += this.form.TableHeader("Description", "Description");
             s += this.form.TableHeader("Cloud", "Cloud");
@@ -1208,7 +1158,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("Free Space", "Free Space");
             s += this.form.TableHeader("Bound Repo", "Bound Repository");
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             try
             {
                 var global = this.csv.GetDynVboObjRepo().ToList();
@@ -1283,11 +1234,9 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
 
 
                     int freeSpaceShade = 0;
-                    string[] sizeLimitArray = sizelimit.Split();
-                    double.TryParse(sizeLimitArray[0], out double sizeLimitNumber);
+                    CsvNumber.TryParseFormatted(sizelimit, out double sizeLimitNumber);
 
-                    string[] freeSpaceArray = freespace.Split();
-                    double.TryParse(freeSpaceArray[0], out double freeSpaceNumber);
+                    CsvNumber.TryParseFormatted(freespace, out double freeSpaceNumber);
                     if (freeSpaceNumber / sizeLimitNumber * 100 < 10)
                     {
                         freeSpaceShade = 3;
@@ -1308,7 +1257,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
                     s += this.form.TableData(path, string.Empty);
                     s += this.form.TableData(sizelimit, string.Empty);
                     s += this.form.TableData(usedspace, string.Empty);
-                    s += this.form.TableData(freespace, string.Empty);
+                    s += this.form.TableData(freespace, string.Empty, freeSpaceShade);
                     s += this.form.TableData(boundrepo, string.Empty, boundRepoShade);
                     s += "</tr>";
                 }
@@ -1317,19 +1266,16 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.ObjRepoSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365Orgs()
         {
-            string s = "<div class=\"orgs\" id=\"orgs\">";
-            s += this.form.header2("Organizations");
-            s += "<br>";
-            s += "<table border=\"1\"><tr>";
+            string s = this.form.SectionCardStart("orgs", "Organizations");
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("Friendly Name", "Friendly Name");
             s += this.form.TableHeader("Real Name", "Real Name");
             s += this.form.TableHeader("Type", "Type");
@@ -1344,7 +1290,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("Grant SC Admin", "Grant SC Admin");
             s += this.form.TableHeader("Aux Accounts/Apps", "Aux Accounts/Apps");
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             try
             {
                 var global = this.csv.GetDynVboOrg().ToList();
@@ -1382,25 +1329,23 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.OrgSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365Permissions()
         {
-            string s = "<div class=\"perms\" id=\"perms\">";
-            s += this.form.header2("Permissions Check");
-            s += "<br>";
-            s += "<table border=\"1\"><tr>";
+            string s = this.form.SectionCardStart("perms", "Permissions Check");
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("Type", "Type");
             s += this.form.TableHeader("Organization", "Organization");
             s += this.form.TableHeader("API", "API");
             s += this.form.TableHeader("Permission", "Permission");
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
 
             try
             {
@@ -1432,21 +1377,19 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.PermissionSummary();
-            s += "</div>";
             return s;
         }
 
         public string Vb365ProtStat()
         {
-            string s = "<div class=\"protstat\" id=\"protstat\">";
-            s += this.form.header2("Unprotected Users");
+            string s = this.form.SectionCardStart("protstat", "Unprotected Users");
 
             // s += CollapsibleButton("Show Protection Statistics");
             // s += "<table border=\"1\" style=\"display: none;\"><tr>";
-            s += "<table border=\"1\"><tr>";
+            s += "<table><thead>";
 
             // s += _form.TableHeader("User", "User");
             // s += _form.TableHeader("E-mail", "E-mail");
@@ -1460,7 +1403,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("Protected Users", string.Empty);
             s += this.form.TableHeader("Unprotected Users", string.Empty);
             s += this.form.TableHeader("Stale Backups", string.Empty);
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             double protectedUsers = 0;
             double notProtectedUsers = 0;
             double stale = 0;
@@ -1522,21 +1466,19 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             {
             }
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.ProtStatSummary();
-            s += "</div>";
             return s;
         }
 
         public string Jobs()
         {
-            string s = "<div class=\"jobs\" id=\"jobs\">";
-            s += this.form.header2("Jobs");
+            string s = this.form.SectionCardStart("jobs", "Jobs");
 
             // s += CollapsibleButton("Show Protection Statistics");
             // s += "<table border=\"1\" style=\"display: none;\"><tr>";
-            s += "<table border=\"1\"><tr>";
+            s += "<table><thead><tr>";
             s += this.form.TableHeader("Organization", Vb365ResourceHandler.jobsTTOrganization);
             s += this.form.TableHeader("Name", Vb365ResourceHandler.jobsTTName);
             s += this.form.TableHeader("Description", Vb365ResourceHandler.jobsTTDescription);
@@ -1551,7 +1493,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             s += this.form.TableHeader("Schedule", string.Empty);
             s += this.form.TableHeader("Related Job", Vb365ResourceHandler.jobsTTRelatedJob);
 
-            s += "</tr>";
+            s += this.form.TableHeaderEnd();
+            s += this.form.TableBodyStart();
             try
             {
                 var global = this.csv.GetDynamicVboJobs().ToList();
@@ -1638,12 +1581,6 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
                         }
                     }
 
-                    if (string.IsNullOrEmpty(org))
-                    {
-                        break;
-                    }
-
-
                     int.TryParse(selItems, out int selectedItemsCount);
                     if (selectedItemsCount > 5000)
                     {
@@ -1663,7 +1600,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
                     }
 
 
-                    if (schedul == "Not Scheduled")
+                    if (string.Equals(schedul, "Not Scheduled", StringComparison.OrdinalIgnoreCase))
                     {
                         scheduleShade = 3;
                     }
@@ -1694,10 +1631,9 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             // s += _form.TableData(counter.ToString(), "");
             // s += "</tr>";
 
-            s += "</table>";
+            s += this.form.SectionEndWithEmptyState(s, string.Empty);
 
             // s += _summary.JobsSummary();
-            s += "</div>";
             return s;
         }
 

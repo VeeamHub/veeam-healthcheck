@@ -122,6 +122,12 @@ jobs:
     - name: verify-vhc import-scrub
       run: $VHC import-scrub ci-scrub
 
+    - name: verify-vhc import-vb365
+      run: $VHC import-vb365 ci-vb365 false
+
+    - name: verify-vhc import-vb365 (scrubbed)
+      run: $VHC import-vb365 ci-vb365-scrub true
+
     - name: verify-vhc cli-checks
       run: $VHC cli-checks ci
 

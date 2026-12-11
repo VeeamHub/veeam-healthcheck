@@ -116,6 +116,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
         public readonly string credentials = "Credentials";
         public readonly string objectStorageRepos = "ObjectStorageRepos";
         public readonly string userRoles = "UserRoles";
+        public readonly string locations = "Locations";
 
         // VBO Files
         private readonly string vboGlobalCsv = "Global";
@@ -165,7 +166,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<dynamic>();
+                return ReadRows(res);
             }
 
 
@@ -178,7 +179,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<dynamic>();
+                return ReadRows(res);
             }
 
 
@@ -191,7 +192,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<dynamic>();
+                return ReadRows(res);
             }
 
 
@@ -205,7 +206,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CGlobalCsv>();
+                return ReadAll<CGlobalCsv>(res);
             }
 
 
@@ -239,7 +240,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CLocalRepos>();
+                return ReadAll<CLocalRepos>(res);
             }
 
 
@@ -255,7 +256,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CSecurityCsv>();
+                return ReadAll<CSecurityCsv>(res);
             }
 
 
@@ -519,6 +520,11 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             return this.VbrGetDynamicCsvRecs(this.objectStorageRepos, CVariables.vbrDir);
         }
 
+        public IEnumerable<dynamic> GetDynamicLocations()
+        {
+            return this.VbrGetDynamicCsvRecs(this.locations, CVariables.vbrDir);
+        }
+
         public IEnumerable<dynamic> GetDynamicUserRoles()
         {
             return this.VbrGetDynamicCsvRecs(this.userRoles, CVariables.vbrDir);
@@ -588,7 +594,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CJobSessionCsvInfos>();
+                return ReadAll<CJobSessionCsvInfos>(res);
             }
 
 
@@ -601,7 +607,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CBnRCsvInfo>();
+                return ReadAll<CBnRCsvInfo>(res);
             }
 
 
@@ -678,7 +684,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
                 this.log.Info($"[CCsvParser] SOBR Extent CSV file found and opened successfully");
-                return res.GetRecords<CSobrExtentCsvInfos>();
+                return ReadAll<CSobrExtentCsvInfos>(res);
             }
 
             this.log.Warning($"[CCsvParser] SOBR Extent CSV file not found: {this.sobrExtReportName}");
@@ -691,7 +697,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CWaitsCsv>();
+                return ReadAll<CWaitsCsv>(res);
             }
 
 
@@ -704,7 +710,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CViProtected>();
+                return ReadAll<CViProtected>(res);
             }
 
 
@@ -717,7 +723,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CViProtected>();
+                return ReadAll<CViProtected>(res);
             }
 
 
@@ -730,7 +736,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CViProtected>();
+                return ReadAll<CViProtected>(res);
             }
 
 
@@ -743,7 +749,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CViProtected>();
+                return ReadAll<CViProtected>(res);
             }
 
 
@@ -756,7 +762,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
                 res.Context.RegisterClassMap<CMalwareObjectMap>();
-                return res.GetRecords<CMalwareObject>().ToList();
+                return ReadAll<CMalwareObject>(res);
             }
 
             return Enumerable.Empty<CMalwareObject>();
@@ -768,7 +774,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CMalwareInfectedObjects>();
+                return ReadAll<CMalwareInfectedObjects>(res);
             }
 
 
@@ -781,7 +787,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CMalwareEvents>();
+                return ReadAll<CMalwareEvents>(res);
             }
 
 
@@ -794,7 +800,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CComplianceCsv>().ToList();
+                return ReadAll<CComplianceCsv>(res);
             }
 
 
@@ -806,7 +812,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             var res = this.VbrFileReader(this.complianceCatalog);
             if (res != null)
             {
-                return res.GetRecords<CComplianceCatalogCsv>().ToList();
+                return ReadAll<CComplianceCatalogCsv>(res);
             }
 
             return Enumerable.Empty<CComplianceCatalogCsv>();
@@ -816,7 +822,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
         {
             var res = this.VbrFileReader(this.complianceMeta);
             if (res == null) return null;
-            return res.GetRecords<CComplianceMetaCsv>().FirstOrDefault();
+            return ReadAll<CComplianceMetaCsv>(res).FirstOrDefault();
         }
 
         public IEnumerable<CMalwareExcludedItem> MalwareExclusions()
@@ -825,7 +831,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CMalwareExcludedItem>();
+                return ReadAll<CMalwareExcludedItem>(res);
             }
 
 
@@ -836,7 +842,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
         // {
         //    var res = VbrFileReader(_nasFileData);
         //    if (res != null)
-        //        return res.GetRecords<CNasFileDataVmc>();
+        //        return ReadAll<CNasFileDataVmc>(res);
         //    return null;
         // }
         public IEnumerable<CNasVmcInfo> GetDynamicNasShareSize()
@@ -845,7 +851,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CNasVmcInfo>().ToList();
+                return ReadAll<CNasVmcInfo>(res);
             }
 
 
@@ -858,7 +864,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CEntraTenant>();
+                return ReadAll<CEntraTenant>(res);
             }
 
 
@@ -871,7 +877,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CEntraLogJobs>();
+                return ReadAll<CEntraLogJobs>(res);
             }
 
 
@@ -884,7 +890,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CEntraTenantJobs>();
+                return ReadAll<CEntraTenantJobs>(res);
             }
 
 
@@ -897,7 +903,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CObjectShareVmcInfo>();
+                return ReadAll<CObjectShareVmcInfo>(res);
             }
 
 
@@ -910,7 +916,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CTapeJobInfo>().ToList();
+                return ReadAll<CTapeJobInfo>(res);
             }
 
 
@@ -923,7 +929,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CRegOptionsCsv>();
+                return ReadAll<CRegOptionsCsv>(res);
             }
 
 
@@ -936,7 +942,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CConfigBackupCsv>();
+                return ReadAll<CConfigBackupCsv>(res);
             }
 
 
@@ -949,7 +955,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CNetTrafficRulesCsv>();
+                return ReadAll<CNetTrafficRulesCsv>(res);
             }
 
 
@@ -962,7 +968,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CCapTierCsv>();
+                return ReadAll<CCapTierCsv>(res);
             }
 
 
@@ -974,7 +980,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             var res = this.VbrFileReader(this.archTier);
             if (res != null)
             {
-                return res.GetRecords<CArchiveTierCsv>();
+                return ReadAll<CArchiveTierCsv>(res);
             }
 
             return Enumerable.Empty<CArchiveTierCsv>();
@@ -986,7 +992,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CPluginCsvInfo>();
+                return ReadAll<CPluginCsvInfo>(res);
             }
 
 
@@ -999,7 +1005,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CWanCsvInfos>();
+                return ReadAll<CWanCsvInfos>(res);
             }
 
 
@@ -1025,7 +1031,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
                 return Enumerable.Empty<CJobCsvInfos>();
             }
 
-            var all = res.GetRecords<CJobCsvInfos>().ToList();
+            var all = ReadAll<CJobCsvInfos>(res);
             var parents = new Dictionary<string, CJobCsvInfos>(StringComparer.OrdinalIgnoreCase);
             foreach (var job in all)
             {
@@ -1064,7 +1070,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CBjobCsv>();
+                return ReadAll<CBjobCsv>(res);
             }
 
 
@@ -1077,7 +1083,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CServerCsvInfos>();
+                return ReadAll<CServerCsvInfos>(res);
             }
 
 
@@ -1090,7 +1096,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CProxyCsvInfos>();
+                return ReadAll<CProxyCsvInfos>(res);
             }
 
 
@@ -1103,7 +1109,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             var res = this.VbrFileReader(reportName);
             if (res != null)
             {
-                return res.GetRecords<CRequirementsCsvInfo>();
+                return ReadAll<CRequirementsCsvInfo>(res);
             }
 
             return Enumerable.Empty<CRequirementsCsvInfo>();
@@ -1121,7 +1127,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
                 this.log.Info($"[CCsvParser] SOBR CSV file found and opened successfully");
-                return res.GetRecords<CSobrCsvInfo>();
+                return ReadAll<CSobrCsvInfo>(res);
             }
 
             this.log.Warning($"[CCsvParser] SOBR CSV file not found: {this.sobrReportName}");
@@ -1134,7 +1140,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CRepoCsvInfos>();
+                return ReadAll<CRepoCsvInfos>(res);
             }
 
 
@@ -1160,7 +1166,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CCdpProxyCsvInfo>();
+                return ReadAll<CCdpProxyCsvInfo>(res);
             }
 
 
@@ -1173,7 +1179,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CHvProxyCsvInfo>();
+                return ReadAll<CHvProxyCsvInfo>(res);
             }
 
 
@@ -1186,7 +1192,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
             if (res != null)
             {
 
-                return res.GetRecords<CFileProxyCsvInfo>();
+                return ReadAll<CFileProxyCsvInfo>(res);
             }
 
 
@@ -1197,6 +1203,23 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
 
         #region localFunctions
         public void Dispose() { }
+
+        /// <summary>
+        /// GetRecords is a single pass over an open file. Returning it lazily made a later Any() swallow
+        /// the first row and kept the file locked, so accessors return a list and close the file.
+        /// </summary>
+        private static List<T> ReadAll<T>(CsvReader reader)
+        {
+            using (reader)
+            {
+                return reader.GetRecords<T>().ToList();
+            }
+        }
+
+        private static List<dynamic> ReadRows(CsvReader reader)
+        {
+            return ReadAll<dynamic>(reader).Select(row => (dynamic)new CCsvRow(row)).ToList();
+        }
 
         private CsvReader VbrFileReader(string file)
         {

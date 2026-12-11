@@ -1,11 +1,10 @@
-﻿// Copyright (c) 2021, Adam Congdon <adam.congdon2@gmail.com>
+// Copyright (c) 2021, Adam Congdon <adam.congdon2@gmail.com>
 // MIT License
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Management.Automation;
-using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using VeeamHealthCheck.Functions.Analysis.DataModels;
@@ -680,7 +679,7 @@ namespace VeeamHealthCheck.Html.VBR
                                             { srcObj = dict[key]; break; }
                                         }
 
-                                        if (srcObj != null && double.TryParse(srcObj.ToString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double val))
+                                        if (srcObj != null && CsvNumber.TryParse(srcObj.ToString(), out double val))
                                             totalSourceGB += val;
                                     }
                                     catch { }
@@ -936,6 +935,12 @@ namespace VeeamHealthCheck.Html.VBR
             string s = this.form.SectionStartWithButton("extents", VbrLocalizationHelper.SbrExtTitle, VbrLocalizationHelper.SbrExtBtn);
             string summary = this.sum.Extents();
             s += this.form.TableHeader(VbrLocalizationHelper.SbrExt0, VbrLocalizationHelper.SbrExt0TT);
+            bool showLocation = CLocationColumn.ShowFor(() => this.df.ExtentXmlFromCsv(scrub).Select(d => d.Location));
+            if (showLocation)
+            {
+                s += CLocationColumn.Header(this.form);
+            }
+
             s += this.form.TableHeader(VbrLocalizationHelper.SbrExt1, VbrLocalizationHelper.SbrExt1TT);
             s += this.form.TableHeader(VbrLocalizationHelper.SbrExt2, VbrLocalizationHelper.SbrExt2TT);
             s += this.form.TableHeader(VbrLocalizationHelper.SbrExt3, VbrLocalizationHelper.SbrExt3TT);
@@ -983,6 +988,11 @@ namespace VeeamHealthCheck.Html.VBR
 
                     s += "<tr>";
                     s += this.form.TableData(d.Name, string.Empty);
+                    if (showLocation)
+                    {
+                        s += CLocationColumn.Cell(this.form, d.Location);
+                    }
+
                     s += this.form.TableData(d.SobrName, string.Empty);
                     s += this.form.TableData(d.MaxTasks.ToString(), string.Empty, shade);
                     s += this.form.TableData(d.Cores.ToString(), string.Empty);
@@ -1040,7 +1050,6 @@ namespace VeeamHealthCheck.Html.VBR
                     }
 
                     s += this.form.TableData(d.Type, string.Empty);
-
                     // s += _form.TableData(d[16], "");
                     s += "</tr>";
                 }
@@ -1058,7 +1067,7 @@ namespace VeeamHealthCheck.Html.VBR
             {
                 try
                 {
-                    List<string> headers = new() { "Name", "SobrName", "MaxTasks", "Cores", "Ram", "IsAutoGate", "Host", "Path", "FreeSpace", "TotalSpace", "FreeSpacePercent", "IsDecompress", "AlignBlocks", "IsRotatedDrives", "IsImmutabilitySupported", "Type" };
+                    List<string> headers = new() { "Name", "SobrName", "MaxTasks", "Cores", "Ram", "IsAutoGate", "Host", "Path", "FreeSpace", "TotalSpace", "FreeSpacePercent", "IsDecompress", "AlignBlocks", "IsRotatedDrives", "IsImmutabilitySupported", "Type", "Location" };
                     List<List<string>> rows = list.Select(d => new List<string>
                     {
                         d.Name,
@@ -1077,6 +1086,7 @@ namespace VeeamHealthCheck.Html.VBR
                         d.IsRotatedDrives ? "True" : "False",
                         d.IsImmutabilitySupported ? "True" : "False",
                         d.Type,
+                        d.Location ?? string.Empty,
                     }).ToList();
                     SetSection("extents", headers, rows, summary);
                 }
@@ -1330,12 +1340,12 @@ namespace VeeamHealthCheck.Html.VBR
                         }
 
                         double reqCoresVal = 0, availCoresVal = 0, reqRamVal = 0, availRamVal = 0, concurrentTasksVal = 0, suggestedTasksVal = 0;
-                        bool parsedReqCores = r.Length > 2 && double.TryParse(r[2], NumberStyles.Any, CultureInfo.InvariantCulture, out reqCoresVal);
-                        bool parsedAvailCores = r.Length > 3 && double.TryParse(r[3], NumberStyles.Any, CultureInfo.InvariantCulture, out availCoresVal);
-                        bool parsedReqRam = r.Length > 4 && double.TryParse(r[4], NumberStyles.Any, CultureInfo.InvariantCulture, out reqRamVal);
-                        bool parsedAvailRam = r.Length > 5 && double.TryParse(r[5], NumberStyles.Any, CultureInfo.InvariantCulture, out availRamVal);
-                        bool parsedConTasks = r.Length > 6 && double.TryParse(r[6], NumberStyles.Any, CultureInfo.InvariantCulture, out concurrentTasksVal);
-                        bool parsedSugTasks = r.Length > 7 && double.TryParse(r[7], NumberStyles.Any, CultureInfo.InvariantCulture, out suggestedTasksVal);
+                        bool parsedReqCores = r.Length > 2 && CsvNumber.TryParse(r[2], out reqCoresVal);
+                        bool parsedAvailCores = r.Length > 3 && CsvNumber.TryParse(r[3], out availCoresVal);
+                        bool parsedReqRam = r.Length > 4 && CsvNumber.TryParse(r[4], out reqRamVal);
+                        bool parsedAvailRam = r.Length > 5 && CsvNumber.TryParse(r[5], out availRamVal);
+                        bool parsedConTasks = r.Length > 6 && CsvNumber.TryParse(r[6], out concurrentTasksVal);
+                        bool parsedSugTasks = r.Length > 7 && CsvNumber.TryParse(r[7], out suggestedTasksVal);
 
                         bool reqCoresWarn = parsedReqCores && parsedAvailCores && reqCoresVal > availCoresVal;
                         bool reqRamWarn = parsedReqRam && parsedAvailRam && reqRamVal > availRamVal;
@@ -1648,91 +1658,7 @@ namespace VeeamHealthCheck.Html.VBR
         {
             try
             {
-                // ── License Utilization ────────────────────────────────────────
-                int licUsed = 0, licTotal = 0;
-                try
-                {
-                    CCsvParser cp = new();
-                    var lic = cp.GetDynamicLicenseCsv();
-                    if (lic != null)
-                    {
-                        foreach (var row in lic)
-                        {
-                            string instLic = row.licensedinstances?.ToString() ?? "";
-                            string instUsed = row.usedinstances?.ToString() ?? "";
-                            int.TryParse(instLic, out licTotal);
-                            int.TryParse(instUsed, out licUsed);
-                        }
-                    }
-                }
-                catch { }
-                double licPct = licTotal > 0 ? (double)licUsed / licTotal * 100 : 0;
-                string licColor = licPct > 95 ? "danger" : licPct > 80 ? "warning" : "green";
-                string licDisplay = licTotal > 0 ? $"{licUsed}/{licTotal}" : "N/A";
-
-                // ── Security Score ─────────────────────────────────────────────
-                int secPassed = 0, secTotal = 0;
-                try
-                {
-                    CCsvParser cp2 = new();
-                    var comp = cp2.ComplianceCsv();
-                    if (comp != null)
-                    {
-                        foreach (var row in comp)
-                        {
-                            secTotal++;
-                            string status = row.Status?.ToString() ?? "";
-                            if (status.Equals("Passed", StringComparison.OrdinalIgnoreCase))
-                                secPassed++;
-                        }
-                    }
-                }
-                catch { }
-                double secPct = secTotal > 0 ? (double)secPassed / secTotal * 100 : 0;
-                string secColor = secPct >= 80 ? "green" : secPct >= 50 ? "warning" : "danger";
-                string secDisplay = secTotal > 0 ? $"{(int)secPct}%" : "N/A";
-
-                // ── Build KPI bar ──────────────────────────────────────────────
-                string s = "<div class=\"kpi-row\">";
-
-                // License Utilization
-                s += $"<div class=\"kpi-card kpi-card--{licColor}\">";
-                s += "<span class=\"kpi-icon\">&#128273;</span>";
-                s += "<div class=\"kpi-content\">";
-                s += "<span class=\"kpi-label\">License Utilization</span>";
-                s += $"<span class=\"kpi-value\">{licDisplay}</span>";
-                s += $"<span class=\"kpi-sub\">{(licTotal > 0 ? $"{(int)licPct}% used" : "No license data")}</span>";
-                s += "</div></div>";
-
-                // Security Score
-                s += $"<div class=\"kpi-card kpi-card--{secColor}\">";
-                s += "<span class=\"kpi-icon\">&#128737;</span>";
-                s += "<div class=\"kpi-content\">";
-                s += "<span class=\"kpi-label\">Security Score</span>";
-                s += $"<span class=\"kpi-value\">{secDisplay}</span>";
-                s += $"<span class=\"kpi-sub\">{(secTotal > 0 ? $"{secPassed}/{secTotal} checks passed" : "No compliance data")}</span>";
-                s += "</div></div>";
-
-                // VBR Version (informational)
-                string version = scrub ? "x.x.x.x" : (CGlobals.VBRFULLVERSION ?? "Unknown");
-                s += "<div class=\"kpi-card kpi-card--info\">";
-                s += "<span class=\"kpi-icon\">&#128230;</span>";
-                s += "<div class=\"kpi-content\">";
-                s += "<span class=\"kpi-label\">VBR Version</span>";
-                s += $"<span class=\"kpi-value\" style=\"font-size:1rem\">{version}</span>";
-                s += "</div></div>";
-
-                // Report Days
-                s += "<div class=\"kpi-card kpi-card--info\">";
-                s += "<span class=\"kpi-icon\">&#128197;</span>";
-                s += "<div class=\"kpi-content\">";
-                s += "<span class=\"kpi-label\">Report Period</span>";
-                s += $"<span class=\"kpi-value\">{CGlobals.ReportDays}d</span>";
-                s += "<span class=\"kpi-sub\">lookback window</span>";
-                s += "</div></div>";
-
-                s += "</div>"; // end kpi-row
-                return s;
+                return this.form.KpiRow(CVbrKpiRow.Build());
             }
             catch (Exception ex)
             {
@@ -1764,6 +1690,12 @@ namespace VeeamHealthCheck.Html.VBR
         public string AddObjectStorageReposTable(bool scrub)
         {
             var table = new CObjectStorageReposTable();
+            return table.Render(scrub);
+        }
+
+        public string AddLocationsTable(bool scrub)
+        {
+            var table = new CLocationsTable();
             return table.Render(scrub);
         }
 

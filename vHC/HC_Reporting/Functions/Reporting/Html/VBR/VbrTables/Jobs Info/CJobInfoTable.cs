@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using VeeamHealthCheck.Functions.Reporting.CsvHandlers;
 using VeeamHealthCheck.Functions.Reporting.DataFormers.AgentJobs;
@@ -118,18 +119,15 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.Jobs_Info
                             {
                                 var x = csvparser.GetDynamicNasBackup().ToList();
 
-                                var diskGb = x.Where(x => x.name == job.Name)
-                                    .Select(x => x.ondiskgb)
-                                    .FirstOrDefault();
-                                double.TryParse(diskGb, out onDiskGB);
-                                onDiskGB = Math.Round(onDiskGB, 2);
+                                // The size columns are optional: a job with no row in _nasBackup.csv,
+                                // a job whose size is unknown (blank), or a CSV from an older or
+                                // partial collector without the columns at all must show 0, not
+                                // throw. CDynamicCsvRecord reads them without a dynamic binder.
+                                object nasRow = x.FirstOrDefault(r => CDynamicCsvRecord.GetString((object)r, "name") == job.Name);
+                                onDiskGB = Math.Round(CDynamicCsvRecord.GetDouble(nasRow, "ondiskgb"), 2);
                                 onDiskTotalGB += onDiskGB;
 
-                                var sourceGb = x.Where(x => x.name == job.Name)
-                                    .Select(x => x.sourcegb)
-                                    .FirstOrDefault();
-                                double.TryParse(sourceGb, out sourceSizeGB);
-                                sourceSizeGB = Math.Round(sourceSizeGB, 2);
+                                sourceSizeGB = Math.Round(CDynamicCsvRecord.GetDouble(nasRow, "sourcegb"), 2);
                             }
                             else
                             {

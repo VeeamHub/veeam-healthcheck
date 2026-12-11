@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using CsvHelper;
 using CsvHelper.Configuration;
+using VeeamHealthCheck.Functions.Reporting.CsvHandlers;
 using VeeamHealthCheck.Shared;
 using VeeamHealthCheck.Shared.Logging;
 
@@ -55,6 +56,7 @@ namespace VeeamHealthCheck.Functions.Collection
             { "capTier", CsvValidationSeverity.Info },
             { "archTier", CsvValidationSeverity.Info },
             { "trafficRules", CsvValidationSeverity.Info },
+            { "Locations", CsvValidationSeverity.Info },
             { "waits", CsvValidationSeverity.Info },
             { "ViProtected", CsvValidationSeverity.Info },
             { "ViUnprotected", CsvValidationSeverity.Info },
@@ -278,6 +280,7 @@ namespace VeeamHealthCheck.Functions.Collection
                 };
                 using var reader = new StreamReader(manifestPath, System.Text.Encoding.UTF8);
                 using var csv = new CsvReader(reader, csvConfig);
+                CsvNumberConverter.Register(csv.Context);
                 entries = csv.GetRecords<CCollectionManifestEntry>().ToList();
 
                 CGlobals.CollectionManifest = entries;

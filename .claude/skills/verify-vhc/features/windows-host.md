@@ -23,6 +23,8 @@ export VHC_WINHOST=user@winbox        # required; there is no default and no hos
 4. **For `--live`:** VBR installed and running locally with the Veeam PowerShell module, and an SSH account that is a VBR administrator. VHC on the VBR server uses Windows authentication, so no credential is passed or stored. The step fails unless the collected `_vbrinfo` `DbType` is `PostgreSql` (profile `vbr-13-pg`); for a host on another engine set `VHC_WINHOST_EXPECT_DB` (for example `MsSql`) and `VHC_WINHOST_LAB_PROFILE` (a key of `.github/scripts/live-csv-expectations.json`, or empty for none).
 5. **For `--gui`: an interactive desktop session that stays connected.** Sign in over RDP as the same user and leave the session open. **Disconnecting an RDP session locks the desktop, and a locked desktop has no UI Automation tree.** Close the RDP *window* only if your client keeps the session (check `query user` shows `Active`, not `Disc`), or use a console/auto-logon session instead. Also disable the screen lock and the screen saver timeout on that account.
 
+On the local machine, `winhost` also needs `python3` (it parses the host's `summary.json`); without it the command fails before any ssh call with `python3 is required for winhost (summary parsing)`.
+
 Scratch space is `%LOCALAPPDATA%\vhc-verify\<ID>` on the host, removed at the end of every run.
 
 ## What it does
@@ -49,7 +51,8 @@ The release build publishes a single-file, self-contained, unsigned exe, and `wi
 ### Cleanup guarantees
 
 - Every process the script starts is recorded with its PID and start time. A cleanup kills a recorded PID only while its start time still matches, and never kills anything by name.
-- The scheduled task is unregistered whether the run passed, failed, timed out or was interrupted (the next run's pre-clean and `winhost`'s `EXIT` trap run the same cleanup).
+- The scheduled task is unregistered whether the run passed, failed, timed out or was interrupted (`winhost`'s `EXIT` trap runs the same cleanup, and so does the pre-clean of a later run **with the same ID**, because it reads that ID's own scratch `state.json`; a run with a different ID does not remove the leftover, but its final check still reports it as `DIRTY`).
+- `VHC_WINHOST_KEEP=1` leaves the scratch folder on the host for debugging and skips both the cleanup and the "host is clean" check; unset it for a normal run.
 - The build runs with `-nodeReuse:false -p:UseSharedCompilation=false`, so it leaves no build servers behind.
 - One verification runs on a host at a time.
 - After cleanup the tool asks the host whether the scratch folder or any `vhc-verify-*` task is left, and fails if so.
@@ -73,11 +76,11 @@ Trust: anyone who can push to the repo can post any commit status, so this is ev
 | Solution builds on Windows | `build` | `dotnet build vHC/HC.sln` exit 0, 0 errors |
 | Full `VhcXTests` including `[WindowsOnlyFact]` (DPAPI, registry, native PDF render) | `tests` | TRX counts: passed, failed, skipped |
 | PDF render unit tests, VB365 report compilers, credential stores (coverage matrix rows 11, 15, 19) | `tests` | the same TRX; they run on every PR in `pr-release-prep.yml`, here they run before the PR |
-| Live collection against the host's VBR 13 on PostgreSQL, and the report built from it (rows 4-6 shape, row 17) | `live` | `Test-VhcLiveRun.ps1`: `SessionLog`, `CsvContent`, `RowCounts`, `CsvOutputs`, `ReportContent`, `ReportTables`, `Json`, `Scrub` |
+| Live collection against the host's VBR 13 on PostgreSQL, and the report built from it (rows 4-6 shape, row 17) | `live` | `Test-VhcLiveRun.ps1`: `SessionLog`, `CsvContent`, `RowCounts`, `CsvOutputs`, `ReportContent`, `ReportTables`, `Json`, `Scrub`, plus `DbType` and `EntraTenantJob` |
 | The scrub path on a live run | `live` | `Scrub`: the host name is absent from the HTML and JSON |
 | Real window, console hidden, native folder picker, scrubbed GUI Run, screenshot not blank (row 18) | `gui` | the FlaUI TRX |
 
-`Exports` (PDF/PPTX content) is skipped by design: a scrubbed run writes neither. The live step also adds one check of its own, `DbType`, before the shared ones. Raw (unscrubbed) CSVs stay on the host.
+`Exports` (PDF/PPTX content) is skipped by design: a scrubbed run writes neither. `DbType` is now the shared `Test-VhcLiveRun.ps1 -Check DbType` (it also fails on an empty or `Unknown` value), run first; `EntraTenantJob` runs informationally (no tenant is INFO, a non-numeric `RetentionPolicy` is a WARN). Raw (unscrubbed) CSVs stay on the host.
 
 ## What it does not prove
 

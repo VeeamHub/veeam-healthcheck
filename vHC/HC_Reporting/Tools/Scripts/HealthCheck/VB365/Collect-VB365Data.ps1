@@ -25,6 +25,17 @@ param (
     [string]$Username = "",
     [string]$PasswordBase64 = ""
 )
+
+# vHC hands the password over in the VHC_CRED_PASSWORD environment variable (never on the command
+# line, where other processes and process-creation auditing could read it). Read it once and remove
+# it from this process's environment immediately. -PasswordBase64 still works for manual runs.
+function Get-VhcCredentialPasswordFromEnvironment {
+    $value = [Environment]::GetEnvironmentVariable('VHC_CRED_PASSWORD', 'Process')
+    [Environment]::SetEnvironmentVariable('VHC_CRED_PASSWORD', $null, 'Process')
+    return $value
+}
+$script:VhcEnvPassword = Get-VhcCredentialPasswordFromEnvironment
+
 enum LogLevel {
     TRACE
     PROFILE
@@ -721,13 +732,18 @@ Write-LogFile -LogLevel INFO -Message ("System Memory: " + [Math]::Round($memory
 Import-Module -Name Veeam.Archiver.PowerShell,Veeam.Exchange.PowerShell,Veeam.SharePoint.PowerShell,Veeam.Teams.PowerShell
 if ($global:SETTINGS.VBOServerFqdnOrIp -ne "localhost") {
     if ($null -eq $global:VBO_SERVER_CREDS) {
-        if ($Username -and $PasswordBase64) {
-            $plain = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($PasswordBase64))
+        if ($Username -and ($PasswordBase64 -or $script:VhcEnvPassword)) {
+            if ($PasswordBase64) {
+                $plain = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($PasswordBase64))
+            } else {
+                $plain = $script:VhcEnvPassword
+            }
             $sec   = ConvertTo-SecureString $plain -AsPlainText -Force
             $global:VBO_SERVER_CREDS = New-Object System.Management.Automation.PSCredential($Username, $sec)
             Remove-Variable plain
+            $script:VhcEnvPassword = $null
         } else {
-            Write-Error "VB365 remote collection requires -Username and -PasswordBase64 in unattended mode." -ErrorAction Stop
+            Write-Error "VB365 remote collection requires -Username and a password (VHC_CRED_PASSWORD environment variable, or -PasswordBase64 for manual runs) in unattended mode." -ErrorAction Stop
         }
     }
     Connect-VBOServer -Server $global:SETTINGS.VBOServerFqdnOrIp -Credential $global:VBO_SERVER_CREDS -ErrorAction Stop
@@ -1002,7 +1018,7 @@ Write-LogFile -Message "Mapping Global..." -LogLevel DEBUG
 Write-Progress @progressSplat -PercentComplete ($progress++) -Status "Global...";
 $map.Global = $Global:VBOEnvironment.VBOLicense | mde @(
     'License Status=>Status'
-    'License Expiry=>$.ExpirationDate.ToShortDateString()'
+    'License Expiry=>$.ExpirationDate.ToString("yyyy-MM-dd", [cultureinfo]::InvariantCulture)'
     'Support Expiry=>$.SupportExpirationDate.ToShortDateString()'
     'License Type=>Type'
     'Licensed To=>LicensedTo'
@@ -1025,28 +1041,28 @@ $map.Security = 1 | mde @(
     'Internet proxy?=>$v=$Global:VBOEnvironment.VBOInternetProxySettings; if($v.UseInternetProxy) { $v.Host+":"+$v.Port } else { $false}'
     'Server Cert=>$Global:VBOEnvironment.VBOSecuritySettings.CertificateFriendlyName'
     #'Server Cert PK Exportable?=>Test-CertPKExportable($Global:VBOEnvironment.VBOSecuritySettings.CertificateThumbprint)'
-    'Server Cert Expires=>$expiryDate = $Global:VBOEnvironment.VBOSecuritySettings.CertificateExpirationDate; if ($expiryDate -ne [datetime]::MinValue) { $expiryDate.ToShortDateString() }'
+    'Server Cert Expires=>$expiryDate = $Global:VBOEnvironment.VBOSecuritySettings.CertificateExpirationDate; if ($expiryDate -ne [datetime]::MinValue) { $expiryDate.ToString("yyyy-MM-dd", [cultureinfo]::InvariantCulture) }'
     'Server Cert Self-Signed?=>$Global:VBOEnvironment.VBOSecuritySettings.CertificateIssuedTo -eq $Global:VBOEnvironment.VBOSecuritySettings.CertificateIssuedBy'
     'API Enabled?=>$Global:VBOEnvironment.VBORestAPISettings.IsServiceEnabled'
     'API Port=>$Global:VBOEnvironment.VBORestAPISettings.HTTPSPort'
     'API Cert=>$Global:VBOEnvironment.VBORestAPISettings.CertificateFriendlyName'
     #'API Cert PK Exportable?=>Test-CertPKExportable($Global:VBOEnvironment.VBORestAPISettings.CertificateThumbprint)'
-    'API Cert Expires=>$expiryDate = $Global:VBOEnvironment.VBORestAPISettings.CertificateExpirationDate; if ($expiryDate -ne [datetime]::MinValue) { $expiryDate.ToShortDateString() }'
+    'API Cert Expires=>$expiryDate = $Global:VBOEnvironment.VBORestAPISettings.CertificateExpirationDate; if ($expiryDate -ne [datetime]::MinValue) { $expiryDate.ToString("yyyy-MM-dd", [cultureinfo]::InvariantCulture) }'
     'API Cert Self-Signed?=>$Global:VBOEnvironment.VBORestAPISettings.CertificateIssuedTo -eq $global:VBOEnvironment.VBORestAPISettings.CertificateIssuedBy'
     'Tenant Auth Enabled?=>$Global:VBOEnvironment.VBOTenantAuthenticationSettings.AuthenticationEnabled'
     'Tenant Auth Cert=>$Global:VBOEnvironment.VBOTenantAuthenticationSettings.CertificateFriendlyName'
     #'Tenant Auth PK Exportable?=>Test-CertPKExportable($Global:VBOEnvironment.VBOTenantAuthenticationSettings.CertificateThumbprint)'
-    'Tenant Auth Cert Expires=>$expiryDate = $Global:VBOEnvironment.VBOTenantAuthenticationSettings.CertificateExpirationDate; if ($expiryDate -ne [datetime]::MinValue) { $expiryDate.ToShortDateString() }'
+    'Tenant Auth Cert Expires=>$expiryDate = $Global:VBOEnvironment.VBOTenantAuthenticationSettings.CertificateExpirationDate; if ($expiryDate -ne [datetime]::MinValue) { $expiryDate.ToString("yyyy-MM-dd", [cultureinfo]::InvariantCulture) }'
     'Tenant Auth Cert Self-Signed?=>$Global:VBOEnvironment.VBOTenantAuthenticationSettings.CertificateIssuedTo -eq $global:VBOEnvironment.VBOTenantAuthenticationSettings.CertificateIssuedBy'
     'Restore Portal Enabled?=>$Global:VBOEnvironment.VBORestorePortalSettings.IsServiceEnabled'
     'Restore Portal Cert=>$Global:VBOEnvironment.VBORestorePortalSettings.CertificateFriendlyName'
     #'Restore Portal Cert PK Exportable?=>Test-CertPKExportable($Global:VBOEnvironment.VBORestorePortalSettings.CertificateThumbprint)'
-    'Restore Portal Cert Expires=>$expiryDate = $Global:VBOEnvironment.VBORestorePortalSettings.CertificateExpirationDate; if ($expiryDate -ne [datetime]::MinValue) { $expiryDate.ToShortDateString() }'
+    'Restore Portal Cert Expires=>$expiryDate = $Global:VBOEnvironment.VBORestorePortalSettings.CertificateExpirationDate; if ($expiryDate -ne [datetime]::MinValue) { $expiryDate.ToString("yyyy-MM-dd", [cultureinfo]::InvariantCulture) }'
     'Restore Portal Cert Self-Signed?=>$Global:VBOEnvironment.VBORestorePortalSettings.CertificateIssuedTo -eq $global:VBOEnvironment.VBORestorePortalSettings.CertificateIssuedBy'
     'Operator Auth Enabled?=>$Global:VBOEnvironment.VBOOperatorAuthenticationSettings.AuthenticationEnabled'
     'Operator Auth Cert=>$Global:VBOEnvironment.VBOOperatorAuthenticationSettings.CertificateFriendlyName'
     #'Operator Auth Cert PK Exportable?=>Test-CertPKExportable($Global:VBOEnvironment.VBOOperatorAuthenticationSettings.CertificateThumbprint)'
-    'Operator Auth Cert Expires=>$expiryDate = $Global:VBOEnvironment.VBOOperatorAuthenticationSettings.CertificateExpirationDate; if ($expiryDate -ne [datetime]::MinValue) { $expiryDate.ToShortDateString() }'
+    'Operator Auth Cert Expires=>$expiryDate = $Global:VBOEnvironment.VBOOperatorAuthenticationSettings.CertificateExpirationDate; if ($expiryDate -ne [datetime]::MinValue) { $expiryDate.ToString("yyyy-MM-dd", [cultureinfo]::InvariantCulture) }'
     'Operator Auth Cert Self-Signed?=>$Global:VBOEnvironment.VBOOperatorAuthenticationSettings.CertificateIssuedTo -eq $global:VBOEnvironment.VBOOperatorAuthenticationSettings.CertificateIssuedBy'
 )
 
@@ -1109,7 +1125,7 @@ $map.LocalRepositories = $Global:VBOEnvironment.VBORepository | mde @(
     #Dropped Jun 17 #'Outdated?=>IsOutdated'
     'State=>$states = Join($(if ($.IsOutOfSync) { "Out of Sync" }),$(if ($.IsOutdated) { "Out of Date" }),$(if ($.IsOutOfOrder) { "Invalid: " + $.OutOfOrderReason })); if ($states -eq "") {"Healthy"} else { $states }'
     'Capacity=>($.Capacity/1TB).ToString("#,##0.000 TB")'
-    'Free=>($.FreeSpace/1TB).ToString("#,##0.000 TB") +" ("+ (($.FreeSpace/$.Capacity)/1TB).ToString("#,##0.00 %") + ")"' #updated 3/23/23 per feature request
+    'Free=>($.FreeSpace/1TB).ToString("#,##0.000 TB") +" ("+ ($.FreeSpace/$.Capacity).ToString("#,##0.00 %") + ")"' #updated 3/23/23 per feature request
     'Data Stored=>$repoUsage = ($Global:VBOEnvironment.VBOUsageData | ? { $_.RepositoryId -eq $.Id}); $SpaceUsed = if (($repoUsage.ObjectStorageUsedSpace | measure -Sum).Sum/1TB -gt 0) {($repoUsage.ObjectStorageUsedSpace | measure -Sum).Sum/1TB} else {($repoUsage.UsedSpace | measure -Sum).Sum/1TB}; $SpaceUsed.ToString("#,##0.000 TB")'
     'Cache Space Used=>((($Global:VBOEnvironment.VBOUsageData | ? { $_.RepositoryId -eq $.Id}).LocalCacheUsedSpace | measure -Sum).Sum/1TB).ToString("#,##0.000 TB")'
     #replaced below with change to a GB rate rather than %. Then it reflects just the change in the data transferred and not against the repo storage.
