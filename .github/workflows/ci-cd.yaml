@@ -884,8 +884,9 @@ jobs:
         $findings = @()
 
         foreach ($log in $logFiles) {
+          $lines = @(Get-Content $log.FullName)
           $lineNum = 0
-          foreach ($line in (Get-Content $log.FullName)) {
+          foreach ($line in $lines) {
             $lineNum++
             foreach ($pattern in $errorPatterns) {
               if ($line -cmatch $pattern) {
@@ -897,6 +898,7 @@ jobs:
                     Line    = $lineNum
                     Pattern = $pattern
                     Text    = $line.Trim().Substring(0, [Math]::Min($line.Trim().Length, 200))
+                    Before  = if ($lineNum -gt 1) { @($lines[([Math]::Max(0, $lineNum - 11))..($lineNum - 2)]) } else { @() }
                   }
                 }
                 break  # one match per line is enough
@@ -911,6 +913,11 @@ jobs:
           Write-Host "❌ Found $($findings.Count) error entries in VHC logs:" -ForegroundColor Red
           $findings | ForEach-Object {
             Write-Host "  [$($_.Pattern)] $($_.File):$($_.Line) — $($_.Text)" -ForegroundColor Red
+            $beforeLine = $_.Line - @($_.Before).Count
+            foreach ($before in @($_.Before)) {
+              Write-Host "      $($beforeLine): $($before.Substring(0, [Math]::Min($before.Length, 300)))"
+              $beforeLine++
+            }
           }
           Write-Host ""
           Write-Host "VHC exited 0 but logged errors — this indicates partial data collection failure." -ForegroundColor Red
@@ -1402,8 +1409,9 @@ jobs:
         $findings = @()
 
         foreach ($log in $logFiles) {
+          $lines = @(Get-Content $log.FullName)
           $lineNum = 0
-          foreach ($line in (Get-Content $log.FullName)) {
+          foreach ($line in $lines) {
             $lineNum++
             foreach ($pattern in $errorPatterns) {
               if ($line -cmatch $pattern) {
@@ -1415,6 +1423,7 @@ jobs:
                     Line    = $lineNum
                     Pattern = $pattern
                     Text    = $line.Trim().Substring(0, [Math]::Min($line.Trim().Length, 200))
+                    Before  = if ($lineNum -gt 1) { @($lines[([Math]::Max(0, $lineNum - 11))..($lineNum - 2)]) } else { @() }
                   }
                 }
                 break  # one match per line is enough
@@ -1429,6 +1438,11 @@ jobs:
           Write-Host "❌ Found $($findings.Count) error entries in VHC logs:" -ForegroundColor Red
           $findings | ForEach-Object {
             Write-Host "  [$($_.Pattern)] $($_.File):$($_.Line) — $($_.Text)" -ForegroundColor Red
+            $beforeLine = $_.Line - @($_.Before).Count
+            foreach ($before in @($_.Before)) {
+              Write-Host "      $($beforeLine): $($before.Substring(0, [Math]::Min($before.Length, 300)))"
+              $beforeLine++
+            }
           }
           Write-Host ""
           Write-Host "VHC exited 0 but logged errors — this indicates partial data collection failure." -ForegroundColor Red
@@ -1915,8 +1929,9 @@ jobs:
         $findings = @()
 
         foreach ($log in $logFiles) {
+          $lines = @(Get-Content $log.FullName)
           $lineNum = 0
-          foreach ($line in (Get-Content $log.FullName)) {
+          foreach ($line in $lines) {
             $lineNum++
             foreach ($pattern in $errorPatterns) {
               if ($line -cmatch $pattern) {
@@ -1928,6 +1943,7 @@ jobs:
                     Line    = $lineNum
                     Pattern = $pattern
                     Text    = $line.Trim().Substring(0, [Math]::Min($line.Trim().Length, 200))
+                    Before  = if ($lineNum -gt 1) { @($lines[([Math]::Max(0, $lineNum - 11))..($lineNum - 2)]) } else { @() }
                   }
                 }
                 break  # one match per line is enough
@@ -1942,6 +1958,11 @@ jobs:
           Write-Host "❌ Found $($findings.Count) error entries in VHC logs:" -ForegroundColor Red
           $findings | ForEach-Object {
             Write-Host "  [$($_.Pattern)] $($_.File):$($_.Line) — $($_.Text)" -ForegroundColor Red
+            $beforeLine = $_.Line - @($_.Before).Count
+            foreach ($before in @($_.Before)) {
+              Write-Host "      $($beforeLine): $($before.Substring(0, [Math]::Min($before.Length, 300)))"
+              $beforeLine++
+            }
           }
           Write-Host ""
           Write-Host "VHC exited 0 but logged errors — this indicates partial data collection failure." -ForegroundColor Red

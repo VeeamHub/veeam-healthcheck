@@ -50,6 +50,14 @@ checksums, and scan results.
 
 ### Fixed
 
+- NAS jobs: when one NAS listing failed (for example `Unable to get path commander.`), the NAS backup jobs and
+  NAS backup copy jobs were both missing from the report and the log showed an ERROR. Each listing now fails on
+  its own with a WARNING naming the cmdlet, and the other NAS data is still collected. When only the sizes could
+  not be read, every NAS job is still listed with its sizes left empty in `_nasBackup.csv` (the report shows
+  them as 0, as it already does for a job whose repository is gone). `Get-VBRNASBackupCopyJob` is still used wherever it
+  exists, and its obsolete-cmdlet warning is ignored. Where only `Get-VBRUnstructuredBackupCopyJob` exists (Veeam
+  PowerShell 12.1 and later), `_nasBCJ.csv` still counts NAS backup copies only: object storage backup copy jobs are
+  left out by the source job's type, and a copy whose source cannot be resolved is kept with a WARNING naming the job.
 - Job backup data size and source size include restore points for objects removed from the job again (for
   example, a VM taken out of a job whose older restore points are still on disk), as in 3.0.1.193. 3.1.0 left
   them out to list them in the Orphaned & Superseded Backups section, which is hidden by default. That split,
