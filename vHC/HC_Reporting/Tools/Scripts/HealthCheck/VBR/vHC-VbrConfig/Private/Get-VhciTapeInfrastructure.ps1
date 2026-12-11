@@ -23,7 +23,15 @@ function Get-VhciTapeInfrastructure {
     $tapeVaults = Get-VBRTapeVault
     Write-LogFile "Found $(@($tapeVaults).Count) tape vaults"
 
-    $tapeJob        | Export-VhciCsv -FileName '_TapeJobs.csv'
+    $tapeJobColumns = @(
+        'FullBackupPolicy', 'Object', 'ProcessIncrementalBackup', 'ScheduleOptions', 'WaitForBackupJobs',
+        'WaitPeriod', 'GFSScheduleOptions', 'AlwaysCopyFromLatestFull', 'ParallelDriveOptions', 'EjectCurrentMedium',
+        'ExportCurrentMediaSet', 'ExportDays', 'FullBackupMediaPool', 'IncrementalBackupMediaPool', 'UseHardwareCompression',
+        'NotificationOptions', 'JobScriptOptions', 'Enabled', 'NextRun', 'Target',
+        'Type', 'LastResult', 'LastState', 'Id', 'Name', 'Description'
+    )
+
+    $tapeJob        | Select-Object -Property $tapeJobColumns | Export-VhciCsv -FileName '_TapeJobs.csv'
     $tapeServers    | Export-VhciCsv -FileName '_TapeServers.csv'
     $tapeLibraries  | Export-VhciCsv -FileName '_TapeLibraries.csv'
     $tapeMediaPools | Export-VhciCsv -FileName '_TapeMediaPools.csv'

@@ -280,7 +280,7 @@
         "NextRun",
         "LastResult"
       ],
-      "reader": "CTapeJobInfo.cs (positional) via CCsvParser.GetTapeJobInfoFromCsv(); rendered at CTapeJobInfoTable.cs:50-77. The Tape Jobs table shows correct values on vbr-2, so these are the real Get-VBRTapeJob property names.",
+      "reader": "CTapeJobInfo.cs (positional) via CCsvParser.GetTapeJobInfoFromCsv(); rendered at CTapeJobInfoTable.cs:50-77. The reader ignores the header and reads by position, so Get-VhciTapeInfrastructure selects all 26 CTapeJobInfo [Index] columns by name, in that order, whatever the first job type: on VBR 13.x VBRFileToTapeJob and VBRObjectToTapeJob have no ProcessIncrementalBackup (blank for those jobs). Before that fix a file-to-tape job listed first put each job's own Object (a share path, or Veeam.Backup.Core.CBackupJob) where ProcessIncrementalBackup belongs (vbr-2, run 47590962561), and an object-to-tape job listed first shifted every column.",
       "dropped": {
         "MediaPoolId": "run 38984338014 live output lacks it; no C# reader consumes it",
         "ScheduleEnabled": "run 38984338014 live output lacks it; no C# reader consumes it",
