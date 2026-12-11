@@ -32,6 +32,8 @@ BeforeAll {
     . (Join-Path $moduleRoot 'Private/Get-VhciMissingRepositoryId.ps1')
     . (Join-Path $moduleRoot 'Private/Register-VhciBrokenRepositoryReference.ps1')
     . (Join-Path $moduleRoot 'Private/Invoke-VhciTolerantEnumeration.ps1')
+    . (Join-Path $moduleRoot 'Private/Add-VhciModuleError.ps1')
+    $script:ModuleErrors = [System.Collections.Generic.List[PSCustomObject]]::new()
     . $PSCommandPath.Replace('.Tests.ps1', '.ps1')
 
     function script:New-NasJob {
@@ -69,6 +71,9 @@ Describe 'Get-VhciNasJob: a NAS job references a repository that no longer exist
         $script:JobBad = script:New-NasJob -Name 'NasBad'
         $script:JobC   = script:New-NasJob -Name 'NasC'
 
+        $script:ModuleErrors = [System.Collections.Generic.List[PSCustomObject]]::new()
+        Mock Get-Command -ParameterFilter { $Name -eq 'Get-VBRNASBackupCopyJob' } -MockWith { [PSCustomObject]@{ Name = 'Get-VBRNASBackupCopyJob' } }
+        Mock Get-Command -ParameterFilter { $Name -eq 'Get-VBRUnstructuredBackupCopyJob' } -MockWith { }
         Mock Write-LogFile -MockWith { }
         Mock Export-VhciCsv -MockWith {
             if (-not $script:Exported.ContainsKey($FileName)) { $script:Exported[$FileName] = @() }
@@ -204,6 +209,23 @@ Describe 'Get-VhciNasJob: a NAS job references a repository that no longer exist
         $Rows[1].OnDiskGB | Should -Be 0
     }
 
+    It 'leaves a share out of the job total, as a broken repository reference, when its repository is gone' -Skip:($null -ne ('Veeam.Backup.Core.CNasBackupPoint' -as [type])) {
+        if (-not ('Veeam.Backup.Core.CNasBackup' -as [type])) {
+            Add-Type -TypeDefinition 'namespace Veeam.Backup.Core { public static class CNasBackup { public static object GetByNasPointId(System.Guid id) { throw new System.InvalidOperationException("Unable to find repository id 280cd331-b099-4617-b59b-7488ad8d6046"); } } }'
+        }
+        Mock Get-VBRUnstructuredBackupJob -MockWith { @($script:JobA) }
+        Mock Get-VBRUnstructuredBackup -MockWith { @($script:JobA) }
+        Mock Get-VBRUnstructuredBackupRestorePoint -MockWith { @([PSCustomObject]@{ ServerName = '\\nas01\share'; Id = [guid]::NewGuid() }) }
+
+        { Get-VhciNasJob } | Should -Not -Throw
+
+        $Entry = @($script:BrokenRepositoryReferences | Where-Object { $_.ObjectType -eq 'NAS share' })
+        $Entry | Should -HaveCount 1
+        $Entry[0].ObjectName | Should -Be 'NasA / \\nas01\share'
+        @($script:Exported['_nasBackup.csv'])[0].OnDiskGB | Should -Be 0
+        Should -Invoke Write-LogFile -Times 0 -ParameterFilter { $LogLevel -eq 'ERROR' }
+    }
+
     It 'gives the size columns to a job whose restore points threw a missing-repository error, even when it is first' {
         Mock Get-VBRUnstructuredBackupJob -MockWith { @($script:JobBad, $script:JobA) }
         Mock Get-VBRUnstructuredBackup -MockWith { @($script:JobBad, $script:JobA) }
@@ -219,11 +241,369 @@ Describe 'Get-VhciNasJob: a NAS job references a repository that no longer exist
         $Header | Should -Match '"SourceGB"'
     }
 
-    It 'still fails on an error that is not a missing repository' {
+    It 'logs a WARNING, not a broken repository, for an error that is not a missing repository' {
         Mock Get-VBRUnstructuredBackupJob -MockWith { throw 'The RPC server is unavailable' }
 
-        { Get-VhciNasJob } | Should -Throw '*RPC server is unavailable*'
+        { Get-VhciNasJob } | Should -Not -Throw
+
+        Should -Invoke Write-LogFile -ParameterFilter {
+            $LogLevel -eq 'WARNING' -and $Message -match 'Get-VBRUnstructuredBackupJob' -and $Message -match 'RPC server is unavailable'
+        }
+        Should -Invoke Write-LogFile -Times 0 -ParameterFilter { $LogLevel -eq 'ERROR' }
+        $script:Exported.ContainsKey('_nasBackup.csv') | Should -BeFalse
         @($script:BrokenRepositoryReferences) | Should -HaveCount 0
+    }
+}
+
+Describe 'Get-VhciNasJob: one NAS listing fails with an error that is not a missing repository' {
+
+    BeforeEach {
+        $script:Exported = @{}
+        $script:CallOrder = [System.Collections.Generic.List[string]]::new()
+        $script:BrokenRepositoryReferences = [System.Collections.Generic.List[PSCustomObject]]::new()
+        $script:PathCommander = 'Unable to get path commander.'
+        $script:ModuleErrors = [System.Collections.Generic.List[PSCustomObject]]::new()
+        Mock Get-Command -ParameterFilter { $Name -eq 'Get-VBRNASBackupCopyJob' } -MockWith { [PSCustomObject]@{ Name = 'Get-VBRNASBackupCopyJob' } }
+        Mock Get-Command -ParameterFilter { $Name -eq 'Get-VBRUnstructuredBackupCopyJob' } -MockWith { }
+
+        $script:JobA  = script:New-NasJob -Name 'NasA'
+        $script:JobB  = script:New-NasJob -Name 'NasB'
+        $script:CopyA = script:New-NasJob -Name 'CopyA' -JobType 'NasBackupCopy'
+
+        Mock Write-LogFile -MockWith { }
+        Mock Export-VhciCsv -MockWith {
+            if (-not $script:Exported.ContainsKey($FileName)) {
+                $script:Exported[$FileName] = @()
+                $script:CallOrder.Add("export $FileName")
+            }
+            if ($null -ne $InputObject) { $script:Exported[$FileName] += @($InputObject) }
+        }
+        Mock Get-VBRUnstructuredBackupJob -MockWith { @($script:JobA, $script:JobB) }
+        Mock Get-VBRUnstructuredBackup -MockWith { @($script:JobA, $script:JobB) }
+        Mock Get-VBRUnstructuredBackupRestorePoint -MockWith { @() }
+        Mock Get-VBRNASBackupCopyJob -MockWith { $script:CallOrder.Add('copy listing'); @($script:CopyA) }
+    }
+
+    Context 'Get-VBRUnstructuredBackupJob fails (<Kind>)' -ForEach @(
+        @{ Kind = 'terminating' }
+        @{ Kind = 'non-terminating' }
+    ) {
+        BeforeEach {
+            if ($Kind -eq 'terminating') {
+                Mock Get-VBRUnstructuredBackupJob -MockWith { throw $script:PathCommander }
+            } else {
+                Mock Get-VBRUnstructuredBackupJob -MockWith { Write-Error -Message $script:PathCommander -ErrorAction Continue }
+            }
+        }
+
+        It 'writes no _nasBackup.csv and says so in a WARNING naming the cmdlet, never an ERROR' {
+            { Get-VhciNasJob -Jobs @($script:JobA, $script:JobB, $script:CopyA) } | Should -Not -Throw
+
+            @($script:ModuleErrors | Where-Object { $_.CollectorName -eq 'Jobs' -and $_.Error -match 'Get-VBRUnstructuredBackupJob' }) | Should -HaveCount 1
+
+            $script:Exported.ContainsKey('_nasBackup.csv') | Should -BeFalse
+            Should -Invoke Write-LogFile -Times 1 -Exactly -ParameterFilter {
+                $LogLevel -eq 'WARNING' -and $Message -match 'Get-VBRUnstructuredBackupJob' -and
+                $Message -match [regex]::Escape($script:PathCommander) -and $Message -match '_nasBackup\.csv is not written'
+            }
+            Should -Invoke Write-LogFile -Times 0 -ParameterFilter { $LogLevel -eq 'ERROR' }
+            @($script:BrokenRepositoryReferences) | Should -HaveCount 0
+        }
+
+        It 'still lists and writes the NAS backup copy jobs' {
+            Get-VhciNasJob -Jobs @($script:JobA, $script:JobB, $script:CopyA)
+
+            @($script:Exported['_nasBCJ.csv'].Name) | Should -Be @('CopyA')
+            Should -Invoke Get-VBRUnstructuredBackup -Times 0
+        }
+    }
+
+    Context 'Get-VBRUnstructuredBackup fails (<Kind>)' -ForEach @(
+        @{ Kind = 'terminating' }
+        @{ Kind = 'non-terminating' }
+    ) {
+        BeforeEach {
+            if ($Kind -eq 'terminating') {
+                Mock Get-VBRUnstructuredBackup -MockWith { throw $script:PathCommander }
+            } else {
+                Mock Get-VBRUnstructuredBackup -MockWith { Write-Error -Message $script:PathCommander -ErrorAction Continue }
+            }
+        }
+
+        It 'writes every NAS job with blank sizes, before the copy-job listing runs' {
+            { Get-VhciNasJob } | Should -Not -Throw
+
+            $Rows = @($script:Exported['_nasBackup.csv'])
+            @($Rows.Name) | Should -Be @('NasA', 'NasB')
+            foreach ($Row in $Rows) {
+                $Row.PSObject.Properties.Name | Should -Contain 'OnDiskGB'
+                $Row.PSObject.Properties.Name | Should -Contain 'SourceGB'
+                $Row.OnDiskGB | Should -BeNullOrEmpty
+                $Row.SourceGB | Should -BeNullOrEmpty
+                $Row.PSObject.Properties.Name | Should -Contain 'JobType'
+            }
+            $script:CallOrder.IndexOf('export _nasBackup.csv') | Should -BeGreaterOrEqual 0
+            $script:CallOrder.IndexOf('export _nasBackup.csv') | Should -BeLessThan $script:CallOrder.IndexOf('copy listing')
+        }
+
+        It 'logs one WARNING naming the cmdlet, never an ERROR, and still writes the copy jobs' {
+            Get-VhciNasJob
+
+            Should -Invoke Write-LogFile -Times 1 -Exactly -ParameterFilter {
+                $LogLevel -eq 'WARNING' -and $Message -match 'Get-VBRUnstructuredBackup\b' -and
+                $Message -notmatch 'Get-VBRUnstructuredBackupJob' -and $Message -match [regex]::Escape($script:PathCommander)
+            }
+            Should -Invoke Write-LogFile -Times 0 -ParameterFilter { $LogLevel -eq 'ERROR' }
+            @($script:Exported['_nasBCJ.csv'].Name) | Should -Be @('CopyA')
+            Should -Invoke Get-VBRUnstructuredBackupRestorePoint -Times 0
+        }
+    }
+
+    Context 'the NAS backup copy job listing fails (<Kind>)' -ForEach @(
+        @{ Kind = 'terminating' }
+        @{ Kind = 'non-terminating' }
+    ) {
+        BeforeEach {
+            if ($Kind -eq 'terminating') {
+                Mock Get-VBRNASBackupCopyJob -MockWith { throw $script:PathCommander }
+            } else {
+                Mock Get-VBRNASBackupCopyJob -MockWith { Write-Error -Message $script:PathCommander -ErrorAction Continue }
+            }
+        }
+
+        It 'still writes _nasBackup.csv with its sizes and logs one WARNING naming the cmdlet, never an ERROR' {
+            { Get-VhciNasJob -Jobs @($script:JobA, $script:JobB, $script:CopyA) } | Should -Not -Throw
+
+            @($script:Exported['_nasBackup.csv'].Name) | Should -Be @('NasA', 'NasB')
+            @($script:Exported['_nasBackup.csv'])[0].OnDiskGB | Should -Be 0
+            $script:Exported.ContainsKey('_nasBCJ.csv') | Should -BeFalse
+            Should -Invoke Write-LogFile -Times 1 -Exactly -ParameterFilter {
+                $LogLevel -eq 'WARNING' -and $Message -match 'Get-VBRNASBackupCopyJob' -and $Message -match [regex]::Escape($script:PathCommander)
+            }
+            Should -Invoke Write-LogFile -Times 0 -ParameterFilter { $LogLevel -eq 'ERROR' }
+        }
+    }
+
+    Context 'both NAS copy cmdlets exist' {
+        BeforeAll {
+            function global:Get-VBRUnstructuredBackupCopyJob { [CmdletBinding()] param([string]$Name) }
+        }
+        AfterAll {
+            Remove-Item -Path Function:\Get-VBRUnstructuredBackupCopyJob -ErrorAction SilentlyContinue
+        }
+        BeforeEach {
+            Mock Get-Command -ParameterFilter { $Name -eq 'Get-VBRUnstructuredBackupCopyJob' } -MockWith { [PSCustomObject]@{ Name = 'Get-VBRUnstructuredBackupCopyJob' } }
+            Mock Get-Command -ParameterFilter { $Name -eq 'Get-VBRNASBackupCopyJob' } -MockWith { [PSCustomObject]@{ Name = 'Get-VBRNASBackupCopyJob' } }
+            Mock Get-VBRUnstructuredBackupCopyJob -MockWith { }
+        }
+
+        It 'lists copy jobs with Get-VBRNASBackupCopyJob only, even though the newer cmdlet exists' {
+            Mock Get-VBRNASBackupCopyJob -MockWith { $script:CallOrder.Add('old copy'); @($script:CopyA) }
+            Mock Get-VBRUnstructuredBackupCopyJob -MockWith { @($script:CopyA, (script:New-NasJob -Name 'ObjCopy' -JobType 'NasBackupCopy')) }
+
+            Get-VhciNasJob
+
+            @($script:Exported['_nasBCJ.csv'].Name) | Should -Be @('CopyA')
+            Should -Invoke Get-VBRNASBackupCopyJob -Times 1 -Exactly
+            Should -Invoke Get-VBRUnstructuredBackupCopyJob -Times 0
+        }
+
+        It 'ignores the obsolete warning from Get-VBRNASBackupCopyJob, even when warnings are errors' {
+            Mock Get-VBRNASBackupCopyJob -MockWith {
+                Write-Warning 'The cmdlet is obsolete. Use Get-VBRUnstructuredBackupCopyJob instead.'
+                @($script:CopyA)
+            }
+
+            $saved = $WarningPreference
+            try {
+                $WarningPreference = 'Stop'
+                { Get-VhciNasJob } | Should -Not -Throw
+            } finally {
+                $WarningPreference = $saved
+            }
+
+            @($script:Exported['_nasBackup.csv'].Name) | Should -Be @('NasA', 'NasB')
+            @($script:Exported['_nasBCJ.csv'].Name) | Should -Be @('CopyA')
+            Should -Invoke Get-VBRUnstructuredBackupCopyJob -Times 0
+            Should -Invoke Write-LogFile -Times 0 -ParameterFilter { $LogLevel -eq 'ERROR' }
+            Should -Invoke Write-LogFile -Times 0 -ParameterFilter { $Message -match 'obsolete' }
+            @($script:ModuleErrors | Where-Object { $_.Error -match 'obsolete' }) | Should -HaveCount 0
+        }
+    }
+
+    Context 'only Get-VBRUnstructuredBackupCopyJob exists' {
+        BeforeAll {
+            if (-not ('VhciTest.VBRNASBackupJob' -as [type])) {
+                Add-Type -TypeDefinition @'
+namespace VhciTest {
+    public class VBRNASBackupJob {
+        public System.Guid Id { get; set; }
+        public string Name { get; set; }
+    }
+    public class VBRObjectStorageBackupJob {
+        public System.Guid Id { get; set; }
+        public string Name { get; set; }
+    }
+    public class NasBackupCopyJob {
+        public string Name { get; set; }
+        public System.Guid[] LinkedJobIds { get; set; }
+    }
+}
+'@
+            }
+            if (-not (Get-Command Get-VBRUnstructuredBackupCopyJob -ErrorAction SilentlyContinue)) {
+                function global:Get-VBRUnstructuredBackupCopyJob { [CmdletBinding()] param([string]$Name) }
+            }
+        }
+        BeforeEach {
+            Mock Get-Command -ParameterFilter { $Name -eq 'Get-VBRNASBackupCopyJob' } -MockWith { }
+            Mock Get-Command -ParameterFilter { $Name -eq 'Get-VBRUnstructuredBackupCopyJob' } -MockWith { [PSCustomObject]@{ Name = 'Get-VBRUnstructuredBackupCopyJob' } }
+
+            $script:NasId = [guid]'0acc6481-e7f2-47a6-86af-ec3b644d076c'
+            $script:ObjId = [guid]'01ef403b-9d0e-4e7f-94e2-edf70d11b555'
+            $script:NasSource = [VhciTest.VBRNASBackupJob]::new()
+            $script:NasSource.Id = $script:NasId
+            $script:NasSource.Name = 'VHC-NAS-Backup'
+            $script:ObjSource = [VhciTest.VBRObjectStorageBackupJob]::new()
+            $script:ObjSource.Id = $script:ObjId
+            $script:ObjSource.Name = 'VHC-OBJ-Backup'
+            Mock Get-VBRUnstructuredBackupJob -MockWith { @($script:NasSource, $script:ObjSource) }
+            Mock Get-VBRUnstructuredBackup -MockWith { @($script:NasSource) }
+        }
+
+        It 'keeps the NAS copy, drops the object-storage copy, and keeps an unresolved source with a WARNING' {
+            $nasCopy = [VhciTest.NasBackupCopyJob]::new()
+            $nasCopy.Name = 'VHC-NAS-Backup (Copy) 1'
+            $nasCopy.LinkedJobIds = @($script:NasId)
+            $objCopy = [VhciTest.NasBackupCopyJob]::new()
+            $objCopy.Name = 'VHC-OBJ-Backup (Copy) 1'
+            $objCopy.LinkedJobIds = @($script:ObjId)
+            $lostCopy = [VhciTest.NasBackupCopyJob]::new()
+            $lostCopy.Name = 'VHC-Lost (Copy) 1'
+            $lostCopy.LinkedJobIds = @([guid]'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')
+            Mock Get-VBRUnstructuredBackupCopyJob -MockWith { @($nasCopy, $objCopy, $lostCopy) }
+
+            { Get-VhciNasJob } | Should -Not -Throw
+
+            @($script:Exported['_nasBCJ.csv'].Name) | Should -Be @('VHC-NAS-Backup (Copy) 1', 'VHC-Lost (Copy) 1')
+            @($script:Exported['_nasBackup.csv'].Name) | Should -Be @('VHC-NAS-Backup', 'VHC-OBJ-Backup')
+            Should -Invoke Get-VBRNASBackupCopyJob -Times 0
+            Should -Invoke Get-VBRUnstructuredBackupCopyJob -Times 1 -Exactly
+            Should -Invoke Write-LogFile -Times 1 -Exactly -ParameterFilter {
+                $LogLevel -eq 'WARNING' -and $Message -match [regex]::Escape('VHC-Lost (Copy) 1')
+            }
+            Should -Invoke Write-LogFile -Times 0 -ParameterFilter { $LogLevel -eq 'ERROR' }
+        }
+
+        It 'selects the same way when called directly on the CLR objects the mocks return' {
+            $nasCopy = [VhciTest.NasBackupCopyJob]::new()
+            $nasCopy.Name = 'Same Name'
+            $nasCopy.LinkedJobIds = @([guid]('{' + $script:NasId.ToString('D').ToUpperInvariant() + '}'))
+            $objCopy = [VhciTest.NasBackupCopyJob]::new()
+            $objCopy.Name = 'Same Name'
+            $objCopy.LinkedJobIds = @($script:ObjId.ToString('D'))
+            $lostCopy = [VhciTest.NasBackupCopyJob]::new()
+            $lostCopy.Name = 'Same Name'
+            $lostCopy.LinkedJobIds = @()
+            $nullLinked = [VhciTest.NasBackupCopyJob]::new()
+            $nullLinked.Name = 'No Link'
+
+            $kept = @(Select-VhciNasBackupCopyJob -CopyJobs @($null, $nasCopy, $objCopy, $lostCopy, $nullLinked) -SourceJobs @($null, $script:NasSource, $script:ObjSource))
+
+            @($kept.Name) | Should -Be @('Same Name', 'Same Name', 'No Link')
+            $kept[0].LinkedJobIds[0] | Should -Be $nasCopy.LinkedJobIds[0]
+            Should -Invoke Write-LogFile -Times 2 -Exactly -ParameterFilter {
+                $LogLevel -eq 'WARNING' -and $Message -match 'Same Name|No Link'
+            }
+        }
+
+        It 'reads the remaining copy jobs one by one when the listing is aborted at a broken repository' {
+            $nasCopy = [VhciTest.NasBackupCopyJob]::new()
+            $nasCopy.Name = 'CopyA'
+            $nasCopy.LinkedJobIds = @($script:NasId)
+            Mock Get-VBRUnstructuredBackupCopyJob -MockWith {
+                if ($Name) {
+                    if ($Name -eq 'CopyBad') { throw 'Unable to find repository id 280cd331-b099-4617-b59b-7488ad8d6046' }
+                    return $nasCopy
+                }
+                throw 'Unable to find repository id 280cd331-b099-4617-b59b-7488ad8d6046'
+            }
+
+            Get-VhciNasJob -Jobs @([PSCustomObject]@{ Name = 'CopyA'; JobType = 'NasBackupCopy' }, [PSCustomObject]@{ Name = 'CopyBad'; JobType = 'NasBackupCopy' })
+
+            @($script:Exported['_nasBCJ.csv'].Name) | Should -Be @('CopyA')
+            Should -Invoke Get-VBRUnstructuredBackupCopyJob -ParameterFilter { $Name -eq 'CopyA' } -Times 1 -Exactly
+            Should -Invoke Get-VBRNASBackupCopyJob -Times 0
+        }
+
+        It 'names Get-VBRUnstructuredBackupCopyJob in the WARNING when it fails, and still writes _nasBackup.csv' {
+            Mock Get-VBRUnstructuredBackupCopyJob -MockWith { throw $script:PathCommander }
+
+            { Get-VhciNasJob } | Should -Not -Throw
+
+            Should -Invoke Write-LogFile -Times 1 -Exactly -ParameterFilter {
+                $LogLevel -eq 'WARNING' -and $Message -match 'Get-VBRUnstructuredBackupCopyJob' -and $Message -match [regex]::Escape($script:PathCommander)
+            }
+            Should -Invoke Write-LogFile -Times 0 -ParameterFilter { $LogLevel -eq 'ERROR' }
+            @($script:ModuleErrors | Where-Object { $_.CollectorName -eq 'Jobs' -and $_.Error -match 'Get-VBRUnstructuredBackupCopyJob' }) | Should -HaveCount 1
+            @($script:Exported['_nasBackup.csv'].Name) | Should -Be @('VHC-NAS-Backup', 'VHC-OBJ-Backup')
+            $script:Exported.ContainsKey('_nasBCJ.csv') | Should -BeFalse
+        }
+    }
+
+    Context 'a listing reports an error for one object but returns the others (<Cmdlet>)' -ForEach @(
+        @{ Cmdlet = 'Get-VBRUnstructuredBackupJob' }
+        @{ Cmdlet = 'Get-VBRUnstructuredBackup' }
+        @{ Cmdlet = 'Get-VBRNASBackupCopyJob' }
+    ) {
+        BeforeEach {
+            $script:ExpectedCmdlet = $Cmdlet
+            $script:Returned = switch ($Cmdlet) {
+                'Get-VBRNASBackupCopyJob' { @($script:CopyA) }
+                default                   { @($script:JobA, $script:JobB) }
+            }
+            Mock $Cmdlet -MockWith {
+                $script:Returned[0]
+                Write-Error -Message $script:PathCommander -ErrorAction Continue
+                @($script:Returned | Select-Object -Skip 1)
+            }
+        }
+
+        It 'keeps what Veeam returned and logs one WARNING naming the cmdlet, never an ERROR' {
+            { Get-VhciNasJob } | Should -Not -Throw
+
+            @($script:Exported['_nasBackup.csv'].Name) | Should -Be @('NasA', 'NasB')
+            @($script:Exported['_nasBCJ.csv'].Name)    | Should -Be @('CopyA')
+            Should -Invoke Write-LogFile -Times 1 -Exactly -ParameterFilter {
+                $LogLevel -eq 'WARNING' -and $Message -match "^$script:ExpectedCmdlet reported 1 error" -and $Message -match [regex]::Escape($script:PathCommander)
+            }
+            Should -Invoke Write-LogFile -Times 0 -ParameterFilter { $LogLevel -eq 'ERROR' }
+            @($script:ModuleErrors | Where-Object { $_.CollectorName -eq 'Jobs' -and $_.Error -match $Cmdlet }) | Should -HaveCount 1
+        }
+
+        It 'still reads the sizes of the NAS backups that were returned' -Skip:($Cmdlet -ne 'Get-VBRUnstructuredBackup') {
+            Get-VhciNasJob
+
+            Should -Invoke Get-VBRUnstructuredBackupRestorePoint -Times 2 -Exactly
+            @($script:Exported['_nasBackup.csv'])[0].OnDiskGB | Should -Be 0
+        }
+    }
+
+    It 'still fails, and does not blame the listing, when writing _nasBCJ.csv fails' {
+        Mock Export-VhciCsv -MockWith { if ($FileName -eq '_nasBCJ.csv') { throw 'Disk full' } }
+
+        { Get-VhciNasJob } | Should -Throw '*Disk full*'
+
+        Should -Invoke Write-LogFile -Times 0 -ParameterFilter { $LogLevel -eq 'WARNING' -and $Message -match 'could not be listed' }
+    }
+
+    It 'uses Get-VBRNASBackupCopyJob when Get-VBRUnstructuredBackupCopyJob does not exist' {
+        Get-Command Get-VBRUnstructuredBackupCopyJob -ErrorAction SilentlyContinue | Should -BeNullOrEmpty
+
+        Get-VhciNasJob
+
+        Should -Invoke Get-VBRNASBackupCopyJob -Times 1 -Exactly
+        @($script:Exported['_nasBCJ.csv'].Name) | Should -Be @('CopyA')
     }
 }
 
