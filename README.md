@@ -48,7 +48,7 @@ Export as **HTML**, **PDF**, or **PowerPoint**. Use **scrubbed mode** to anonymi
 ## Quick Start
 
 1. **[Download](https://github.com/VeeamHub/veeam-healthcheck/releases/latest)** the latest `VeeamHealthCheck.zip`
-2. **Extract** the archive on your Veeam server
+2. **Extract** the archive on your Veeam backup server, or on a Windows machine with the matching Veeam Console installed ([which one?](https://veeamhub.github.io/veeam-healthcheck/faq/#should-i-run-health-check-on-the-backup-server-or-on-a-console-machine))
 3. **Run** `VeeamHealthCheck.exe` as Administrator
 4. **Configure** options in the GUI (or use CLI flags below)
 5. **Accept** the terms and click **RUN**
@@ -64,7 +64,7 @@ Export as **HTML**, **PDF**, or **PowerPoint**. Use **scrubbed mode** to anonymi
 ### Requirements
 
 - Run as an **elevated user** with **Backup Administrator** role
-- Must execute on a system with VBR Console or VB365 installed
+- Run on the VBR or VB365 server itself, or on a Windows machine with that product's Console installed at the server's build, using `/host=<server>`
 - **PowerShell 7** on the machine running the tool, even for `/remote` runs. Required for VBR v13, where the minimum version comes from the installed VBR PowerShell module (7.6 or later for current v13 builds). VBR v12.3 can run under Windows PowerShell 5.1.
 - **500 MB** free disk space on `C:\` (default output: `C:\temp\vHC`)
 - Veeam Cloud Service Provider servers are **not** supported
@@ -136,7 +136,7 @@ VeeamHealthCheck.exe /import:D:\Exports\VBR-data
 | Problem | Solution |
 |---|---|
 | **"Access Denied"** | Run as Administrator with Backup Administrator role |
-| **"No Veeam installation detected"** | Tool must run on a system with VBR Console or VB365 installed |
+| **"No Veeam Software detected"** | No VBR or VB365 service runs on this machine. Run on the backup server, or add `/host=<server> /vbr` (or `/vb365`) on a machine with the matching Console. See [where to run it](https://veeamhub.github.io/veeam-healthcheck/faq/#should-i-run-health-check-on-the-backup-server-or-on-a-console-machine) |
 | **Low disk space errors** | Ensure `C:\` has at least 500 MB free |
 | **PowerShell errors** | Verify PowerShell 7 is installed and meets the VBR module's minimum version (7.6+ for VBR v13). In silent mode this is exit code 8 |
 
