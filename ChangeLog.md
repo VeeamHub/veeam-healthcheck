@@ -50,6 +50,9 @@ checksums, and scan results.
 
 ### Fixed
 
+- Remote VBR runs: the MFA preflight failed against a Linux VBR appliance with a domain account (`user@domain`),
+  logging `NTLM authentication is not supported on Linux`, and the run stopped before collecting anything. The
+  preflight now connects with a credential object, the same way collection does. ([#332](https://github.com/VeeamHub/veeam-healthcheck/issues/332))
 - NAS jobs: when one NAS listing failed (for example `Unable to get path commander.`), the NAS backup jobs and
   NAS backup copy jobs were both missing from the report and the log showed an ERROR. Each listing now fails on
   its own with a WARNING naming the cmdlet, and the other NAS data is still collected. When only the sizes could
