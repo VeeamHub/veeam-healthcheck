@@ -144,13 +144,19 @@ if ($MyInvocation.InvocationName -ne '.') {
         Write-Host "[VERBOSE] Server: $Server"
         Write-Host "[VERBOSE] Username: $Username"
 
-        # Use -User and -Password parameters directly (same as manual CLI usage)
-        # This approach works better for local accounts vs -Credential.
+        # Connect with -Credential, not -User/-Password: with a domain (UPN) account against a Linux
+        # VBR appliance, -User/-Password falls back to Windows current-user (NTLM) sign-in and is
+        # rejected ("NTLM authentication is not supported on Linux"), while -Credential with the
+        # same account connects (issue #332). The remote collector (Get-VBRConfig.ps1) already
+        # connects this way. An empty password now fails here rather than silently trying NTLM.
         # -ForceAcceptTlsCertificate only exists on VBR v13+; gate by version so v12 (where the
         # parameter does not exist and would throw) still connects (issue #149 v12-regression guard).
         $certParam = @{}
         if ($VBRVersion -ge 13) { $certParam['ForceAcceptTlsCertificate'] = $true }
-        Connect-VBRServer -Server $Server -User $Username -Password $password @certParam -ErrorAction Stop
+        $securePassword = ConvertTo-SecureString -String $password -AsPlainText -Force
+        $password = $null
+        $credential = New-Object System.Management.Automation.PSCredential($Username, $securePassword)
+        Connect-VBRServer -Server $Server -Credential $credential @certParam -ErrorAction Stop
         Write-Host "[VERBOSE] Successfully connected to VBR Server."
         exit 0
     }
