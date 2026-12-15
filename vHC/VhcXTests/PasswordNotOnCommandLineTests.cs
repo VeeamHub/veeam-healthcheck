@@ -275,6 +275,17 @@ namespace VhcXTests
             Assert.DoesNotContain("Import-Module", described);
         }
 
+        [Fact]
+        public void DescribeRemoteMfaConnectForLog_DescribesCredentialConnectNotUserPassword_Issue332()
+        {
+            // The log line must describe the connect that actually runs (-Credential since #332),
+            // so a support engineer reading the log is not sent after a -User/-Password call.
+            string described = PSInvoker.DescribeRemoteMfaConnectForLog(Host, User, 13);
+
+            Assert.Contains($"-Credential (user '{User}')", described);
+            Assert.DoesNotContain("-User ", described);
+        }
+
         // ----------------------------------------------------------------
         // Process level: a real child is started and we read what it received
         // ----------------------------------------------------------------

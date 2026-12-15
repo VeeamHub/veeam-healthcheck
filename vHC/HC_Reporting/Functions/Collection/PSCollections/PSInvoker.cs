@@ -282,7 +282,7 @@ namespace VeeamHealthCheck.Functions.Collection.PSCollections
         internal static string DescribeRemoteMfaConnectForLog(string server, string username, int vbrMajorVersion)
         {
             string certFlag = vbrMajorVersion >= 13 ? " -ForceAcceptTlsCertificate" : string.Empty;
-            return $"inline Connect-VBRServer -Server '{server ?? "localhost"}' -User '{username}'{certFlag} " +
+            return $"inline Connect-VBRServer -Server '{server ?? "localhost"}' -Credential (user '{username}'){certFlag} " +
                    "(password supplied through the child process environment, not shown)";
         }
 
