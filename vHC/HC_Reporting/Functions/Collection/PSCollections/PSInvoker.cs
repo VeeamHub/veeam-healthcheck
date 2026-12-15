@@ -269,8 +269,9 @@ namespace VeeamHealthCheck.Functions.Collection.PSCollections
             string certFlag = vbrMajorVersion >= 13 ? " -ForceAcceptTlsCertificate" : string.Empty;
             return "Import-Module Veeam.Backup.PowerShell; " +
                    PsCredentialChannel.ReadAndClearPasswordStatement("$vhcPw") +
+                   $"$vhcCred = New-Object System.Management.Automation.PSCredential('{escapedUser}', (ConvertTo-SecureString $vhcPw -AsPlainText -Force)); " +
                    $"Connect-VBRServer -Server '{escapedServer}' " +
-                   $"-User '{escapedUser}' -Password $vhcPw{certFlag} -ErrorAction Stop";
+                   $"-Credential $vhcCred{certFlag} -ErrorAction Stop";
         }
 
         /// <summary>

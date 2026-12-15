@@ -146,7 +146,7 @@ namespace VhcXTests
         {
             var startInfo = PSInvoker.BuildRemoteMfaStartInfo(Host, User, Password, 13);
 
-            Assert.Contains("-Password $vhcPw", startInfo.Arguments);
+            Assert.Contains("ConvertTo-SecureString $vhcPw", startInfo.Arguments);
             AssertSecretOnlyInEnvironment(startInfo);
         }
 
