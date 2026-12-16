@@ -46,8 +46,23 @@ namespace VhcXTests
             string args = PSInvoker.BuildRemoteMfaConnectArgs("srv", "user", major);
             Assert.Contains("-ErrorAction Stop", args);
             Assert.Contains("-Server 'srv'", args);
-            Assert.Contains("-User 'user'", args);
-            Assert.Contains("-Password $vhcPw", args);
+            Assert.Contains("PSCredential('user',", args);
+        }
+
+        [Theory]
+        [InlineData(12)]
+        [InlineData(13)]
+        public void BuildRemoteMfaConnectArgs_DomainAccountOnLinuxAppliance_ConnectsWithCredentialNotUserPassword_Issue332(int major)
+        {
+            // Issue #332: Connect-VBRServer -User/-Password with a domain (UPN) account against a
+            // Linux VBR appliance falls back to Windows current-user (NTLM) sign-in and is rejected
+            // ("NTLM authentication is not supported on Linux"); -Credential with the same account
+            // connects. The remote VBR collector (Get-VBRConfig.ps1) already uses -Credential.
+            string args = PSInvoker.BuildRemoteMfaConnectArgs("srv", "user@domain.local", major);
+            Assert.Contains("$vhcCred = New-Object System.Management.Automation.PSCredential('user@domain.local', (ConvertTo-SecureString $vhcPw -AsPlainText -Force)); ", args);
+            Assert.Contains("-Credential $vhcCred", args);
+            Assert.DoesNotContain("-User ", args);
+            Assert.DoesNotContain("-Password ", args);
         }
     }
 }
