@@ -50,6 +50,12 @@ checksums, and scan results.
 
 ### Fixed
 
+- Job sizes with `VHC_EXPERIMENTS` off: when an estate has a job type that runs the restore-point sweep (Backup
+  Copy, NAS, plug-ins), a chain that resolved to a job already matched another way was still left out of that
+  job's on-disk and source size, with nothing in the report saying so. It is now counted in the job; it is only
+  set aside with `VHC_EXPERIMENTS` on, where Orphaned & Superseded Backups shows it. The console, the Jobs section
+  and the JSON export (`UncountedRestorePoints`) now say how many restore-point chains no job counts and their
+  source size, or say plainly that this was not evaluated. ([#334](https://github.com/VeeamHub/veeam-healthcheck/issues/334))
 - Remote VBR runs: the MFA preflight failed against a Linux VBR appliance with a domain account (`user@domain`),
   logging `NTLM authentication is not supported on Linux`, and the run stopped before collecting anything. The
   preflight now connects with a credential object, the same way collection does. ([#332](https://github.com/VeeamHub/veeam-healthcheck/issues/332))

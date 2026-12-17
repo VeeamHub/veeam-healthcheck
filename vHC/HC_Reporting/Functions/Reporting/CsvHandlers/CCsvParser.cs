@@ -81,6 +81,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
         public readonly string SureBackupJob = "SureBackupJob";
         public readonly string orphanedSupersededBackups = "orphanedSupersededBackups";
         public readonly string orphanedSupersededBackupsMeta = "orphanedSupersededBackupsMeta";
+        public readonly string uncountedRestorePoints = "uncountedRestorePoints";
 
         public readonly string tapeJobInfo = "TapeJobs";
 
@@ -393,6 +394,11 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
         public IEnumerable<dynamic> GetDynamicOrphanedSupersededBackupsMeta()
         {
             return this.VbrGetDynamicCsvRecs(this.orphanedSupersededBackupsMeta, CVariables.vbrDir);
+        }
+
+        public IEnumerable<dynamic> GetDynamicUncountedRestorePoints()
+        {
+            return this.VbrGetDynamicCsvRecs(this.uncountedRestorePoints, CVariables.vbrDir);
         }
 
         public IEnumerable<dynamic> GetDynamicNasBCJ()

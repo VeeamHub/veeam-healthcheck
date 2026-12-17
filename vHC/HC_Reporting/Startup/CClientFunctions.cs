@@ -8,6 +8,7 @@ using VeeamHealthCheck.Functions.Collection;
 using VeeamHealthCheck.Functions.Collection.DB;
 using VeeamHealthCheck.Functions.Collection.PSCollections;
 using VeeamHealthCheck.Functions.CredsWindow;
+using VeeamHealthCheck.Functions.Reporting.DataFormers.UncountedRestorePoints;
 using VeeamHealthCheck.Resources.Localization;
 using VeeamHealthCheck.Shared;
 using VeeamHealthCheck.Shared.Logging;
@@ -338,6 +339,17 @@ namespace VeeamHealthCheck.Startup
                 catch (Exception ex)
                 {
                     this.LOG.Warning(this.logStart + $"CSV validation encountered an error: {ex.Message}. Continuing with report generation.", false);
+                }
+
+                // #334: with experiments off the Orphaned & Superseded section is hidden, so say
+                // here how much restore-point data no job counts, or that it was not evaluated.
+                if (!CFeatureFlags.ExperimentsEnabled)
+                {
+                    string uncounted = UncountedRestorePointsSummary.Load().Message();
+                    if (uncounted != null)
+                    {
+                        this.LOG.Info(this.logStart + uncounted, false);
+                    }
                 }
             }
 

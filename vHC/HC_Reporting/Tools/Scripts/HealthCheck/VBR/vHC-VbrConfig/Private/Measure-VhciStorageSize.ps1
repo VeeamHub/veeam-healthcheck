@@ -50,3 +50,30 @@ function Measure-VhciDistinctStorageSize {
         Keys       = $Keys
     }
 }
+
+# Source size of one sweep group (one protected object's chain, ADR 0023): the
+# ApproxSize of its newest restore point, the same rule a job's OriginalSize
+# uses. Reads properties the sweep already holds, so it makes no SDK call
+# (#334). A point without a usable ApproxSize or CreationTimeUtc is skipped;
+# a group with none of either counts 0.
+function Get-VhciNewestApproxSize {
+    [CmdletBinding()]
+    param([object[]]$RestorePoints)
+
+    $Newest     = $null
+    $NewestWhen = $null
+    foreach ($RestorePoint in @($RestorePoints)) {
+        if ($null -eq $RestorePoint) { continue }
+        $Size = $null
+        $When = $null
+        try { $Size = $RestorePoint.ApproxSize } catch { $Size = $null }
+        if ($null -eq $Size) { continue }
+        try { $When = $RestorePoint.CreationTimeUtc } catch { $When = $null }
+        if ($null -eq $Newest -or ($When -is [datetime] -and ($NewestWhen -isnot [datetime] -or $When -gt $NewestWhen))) {
+            $Newest     = $Size
+            $NewestWhen = $When
+        }
+    }
+    if ($null -eq $Newest) { return [double]0 }
+    try { return [double]$Newest } catch { return [double]0 }
+}

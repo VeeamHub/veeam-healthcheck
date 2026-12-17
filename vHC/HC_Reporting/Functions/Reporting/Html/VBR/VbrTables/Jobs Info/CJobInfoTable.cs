@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using VeeamHealthCheck.Functions.Reporting.CsvHandlers;
 using VeeamHealthCheck.Functions.Reporting.DataFormers.AgentJobs;
+using VeeamHealthCheck.Functions.Reporting.DataFormers.UncountedRestorePoints;
 using VeeamHealthCheck.Functions.Reporting.Html.DataFormers;
 using VeeamHealthCheck.Functions.Reporting.Html.Shared;
 using VeeamHealthCheck.Html.VBR;
@@ -41,6 +42,39 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.Jobs_Info
         private static bool JobTypeHasPlatform(string jobType) => PlatformJobTypes.Contains(jobType);
 
         public CJobInfoTable() { }
+
+        /// <summary>
+        /// The #334 note under the job size totals, and the matching JSON field. Only with
+        /// VHC_EXPERIMENTS off: with it on, Orphaned &amp; Superseded Backups shows the breakdown.
+        /// </summary>
+        private string UncountedRestorePointsNote()
+        {
+            if (CFeatureFlags.ExperimentsEnabled)
+            {
+                return string.Empty;
+            }
+
+            try
+            {
+                var uncounted = UncountedRestorePointsSummary.Load();
+                CGlobals.FullReportJson.UncountedRestorePoints = uncounted;
+                return RenderUncountedNote(uncounted);
+            }
+            catch (Exception e)
+            {
+                this.log.Error("Uncounted restore points note failed: " + e.Message);
+                return string.Empty;
+            }
+        }
+
+        /// <summary>Renders the note, or nothing when every chain the sweep found is counted in a job.</summary>
+        internal static string RenderUncountedNote(UncountedRestorePointsSummary uncounted)
+        {
+            string message = uncounted?.Message();
+            return message == null
+                ? string.Empty
+                : "<p class=\"label\" id=\"uncounted-restore-points\">" + System.Net.WebUtility.HtmlEncode(message) + "</p>";
+        }
 
         public string Render(bool scrub)
         {
@@ -344,6 +378,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.Jobs_Info
 
                         s += this.form.SectionEndWithEmptyState(s, summary);
                     }
+
+                    s += this.UncountedRestorePointsNote();
 
                     // add tape table
                     try
