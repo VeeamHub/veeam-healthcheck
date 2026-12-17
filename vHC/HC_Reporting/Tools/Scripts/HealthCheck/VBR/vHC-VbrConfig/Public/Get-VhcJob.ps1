@@ -26,9 +26,13 @@ function Get-VhcJob {
         (CFeatureFlags.ExperimentsEnabled on the C# side, VHC_EXPERIMENTS).
         Off (the default), job sizing follows the ADR 0022 allowlist gate
         and every job's size is taken from the restore points it owns, with
-        no StaleObject partition. On, the restore-point sweep is forced for
-        every run and restore points of objects no longer in a job are
-        partitioned out of its OnDiskGB/OriginalSize into the sweep cache.
+        no StaleObject partition and no Tier2Suppressed exclusion: nothing
+        vHC finds is subtracted from a job's size (#334). The sweep groups
+        no job counts are summarised in _uncountedRestorePoints.csv. On, the
+        restore-point sweep is forced for every run, and restore points of
+        objects no longer in a job, and tier-2 chains on a job that already
+        has a tier-1 match, are partitioned out of its OnDiskGB/OriginalSize
+        into the sweep cache.
     #>
     [CmdletBinding()]
     param(
@@ -116,6 +120,12 @@ function Get-VhcJob {
 
     $BackupCopyJobTypes = @('SimpleBackupCopyPolicy', 'BackupSync')
     $RestorePointsByJob = @{}
+    # Sweep groups no job's size counts (#334): Unresolved chains other than
+    # tape. Exported without -Experiments so a default report can say how much
+    # it leaves out, or that the sweep did not run.
+    $UncountedGroups      = 0
+    $UncountedPoints      = 0
+    $UncountedSourceBytes = [double]0
     # SweepRan=false does not mean the cache is empty - the stale-ObjectId
     # guard below (in the main per-job loop, -Experiments only) writes
     # StaleObject entries independent of the sweep. Unresolved/Tier2Suppressed
@@ -290,6 +300,7 @@ function Get-VhcJob {
             # pays nothing.
             $BackupCopyJobIdByBackupId = $null
             $Tier2IdMatched            = 0
+            $Tier2Ungated              = 0
             $Tier3Matched              = 0
             $ZeroJobId                 = [guid]::Empty.ToString()
             $BackupCopyJobIds          = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -302,8 +313,15 @@ function Get-VhcJob {
 
                 $ParentName     = $null
                 $ParentJobIdKey = $null
+                $GroupIsTape    = $false
                 try {
-                    $ParentBackup = $Representative.GetBackup().GetParentOrThis()
+                    $GroupBackup  = $Representative.GetBackup()
+                    # Read off the object already fetched, so the uncounted
+                    # total (#334) costs no extra call. Checked on the
+                    # immediate backup, as Get-VhcOrphanedSupersededBackups
+                    # does; a VBR build without the property counts as not tape.
+                    try { $GroupIsTape = [bool]$GroupBackup.IsTapeBackup } catch { $GroupIsTape = $false }
+                    $ParentBackup = $GroupBackup.GetParentOrThis()
                     $ParentName   = $ParentBackup.Name
                     # Separate try: a parent type without a JobId must not
                     # cost the name lookup that already succeeded.
@@ -372,17 +390,28 @@ function Get-VhcJob {
                         CurrentJobId  = $null
                         RestorePoints = $GroupPoints
                     })
+                    if (-not $GroupIsTape) {
+                        $UncountedGroups++
+                        $UncountedPoints += $GroupPoints.Count
+                        $UncountedSourceBytes += Get-VhciNewestApproxSize -RestorePoints $GroupPoints
+                    }
                     continue
                 }
                 if (-not $ResolvedViaCopyBackup -and $Tier1MatchedJobIds.Contains($JobIdKey)) {
                     # Named a real job, but that job already has a tier-1
-                    # match elsewhere - a #192 Superseded candidate.
-                    [void]$script:VhcOrphanedSupersededCache.CandidateGroups.Add([PSCustomObject]@{
-                        Reason        = 'Tier2Suppressed'
-                        CurrentJobId  = $JobIdKey
-                        RestorePoints = $GroupPoints
-                    })
-                    continue
+                    # match elsewhere - a #192 Superseded candidate. Taken
+                    # out of the job's size only with -Experiments, when the
+                    # Orphaned & Superseded section that shows it is on
+                    # (#334). Off, it is counted in the job like any match.
+                    if ($Experiments) {
+                        [void]$script:VhcOrphanedSupersededCache.CandidateGroups.Add([PSCustomObject]@{
+                            Reason        = 'Tier2Suppressed'
+                            CurrentJobId  = $JobIdKey
+                            RestorePoints = $GroupPoints
+                        })
+                        continue
+                    }
+                    $Tier2Ungated += $GroupPoints.Count
                 }
 
                 if (-not $RestorePointsByJob.ContainsKey($JobIdKey)) {
@@ -398,7 +427,7 @@ function Get-VhcJob {
             }
 
             try {
-                Write-LogFile "Restore point matching: $Tier1Matched matched via tier 1, $Tier1Failed tier-1 lookup failures, $Tier2Matched tier-2 ($Tier2IdMatched by parent job Id), $Tier3Matched tier-3 (Backup Copy last backup), $($AllRestorePoints.Count - $Tier1Matched - $Tier2Matched - $Tier3Matched) unmatched/orphaned/snapshot"
+                Write-LogFile "Restore point matching: $Tier1Matched matched via tier 1, $Tier1Failed tier-1 lookup failures, $Tier2Matched tier-2 ($Tier2IdMatched by parent job Id, $Tier2Ungated on a job with a tier-1 match, counted because -Experiments is off), $Tier3Matched tier-3 (Backup Copy last backup), $($AllRestorePoints.Count - $Tier1Matched - $Tier2Matched - $Tier3Matched) unmatched/orphaned/snapshot"
             } catch {}
             try {
                 Write-LogFile "BackupId grouping: $($AllRestorePoints.Count) restore points reduced to $($Groups.Count) groups ($($Groups.Count) tier-1 lookups + $($UnresolvedGroups.Count) tier-2 lookups attempted, vs. $($AllRestorePoints.Count) lookups pre-grouping)"
@@ -437,6 +466,11 @@ function Get-VhcJob {
             # loop below, which hasn't run yet at this point.
             $script:VhcOrphanedSupersededCache.CandidateGroups.Clear()
             $script:VhcOrphanedSupersededCache.ResolvedGroups.Clear()
+            # Same reason for the uncounted total: SweepRan=false is written
+            # with zero counts, never a partial total.
+            $UncountedGroups      = 0
+            $UncountedPoints      = 0
+            $UncountedSourceBytes = [double]0
         }
     }
     $script:VhcOrphanedSupersededCache.SweepRan = $NeedsSweep
@@ -777,6 +811,29 @@ function Get-VhcJob {
 
     $AllJobs      | Export-VhciCsv -FileName '_Jobs.csv'
     $configBackup | Export-VhciCsv -FileName '_configBackup.csv'
+
+    # Without -Experiments the Orphaned & Superseded section is off, so this
+    # one row is how the report says what the sweep found that no job counts,
+    # or that the sweep did not run (#334). With -Experiments that section
+    # reports it instead and this file is not written.
+    if (-not $Experiments) {
+        try {
+            $UncountedRow = [PSCustomObject]@{
+                SweepRan          = [bool]$NeedsSweep
+                GroupCount        = [int]$UncountedGroups
+                RestorePointCount = [int]$UncountedPoints
+                SourceBytes       = [long][math]::Round($UncountedSourceBytes)
+            }
+            if ($NeedsSweep) {
+                Write-LogFile "Restore points not counted against any job: $UncountedGroups chain(s), $UncountedPoints restore point(s), $([math]::Round($UncountedSourceBytes / 1GB, 2)) GB of source data (tape excluded)."
+            } else {
+                Write-LogFile "Restore points not counted against any job: not evaluated (the restore-point sweep did not run)."
+            }
+            $UncountedRow | Export-VhciCsv -FileName '_uncountedRestorePoints.csv'
+        } catch {
+            try { Write-LogFile "Could not write _uncountedRestorePoints.csv: $($_.Exception.Message)" -LogLevel "WARNING" } catch {}
+        }
+    }
 
     Write-LogFile ($message + "DONE")
 

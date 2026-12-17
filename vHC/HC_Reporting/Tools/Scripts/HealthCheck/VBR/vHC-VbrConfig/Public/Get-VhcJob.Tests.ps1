@@ -272,12 +272,16 @@ BeforeAll {
             # The owning job's Id as GetParentOrThis().JobId reports it (#270).
             # $null (the default) models "not populated"; [guid]::Empty models
             # the all-zero Id a chain keeps after its job record was replaced.
-            $ParentJobId = $null
+            $ParentJobId = $null,
+            # Backup.IsTapeBackup (#334): absent unless set, as on a VBR
+            # build without the property.
+            [switch]$IsTapeBackup
         )
         $NameCapture  = $ParentOrThisName
         $JobIdCapture = $ParentJobId
         $ThrowCapture = [bool]$ThrowOnGetParentOrThis
         $Backup = [PSCustomObject]@{}
+        if ($IsTapeBackup) { $Backup | Add-Member -MemberType NoteProperty -Name IsTapeBackup -Value $true }
         $Backup | Add-Member -MemberType ScriptMethod -Name GetParentOrThis -Value {
             if ($ThrowCapture) { throw 'GetParentOrThis failed' }
             [PSCustomObject]@{ Name = $NameCapture; JobId = $JobIdCapture }
@@ -304,13 +308,14 @@ BeforeAll {
             [switch]$ThrowOnGetBackup,
             [string]$BackupParentOrThisName,
             [switch]$ThrowOnGetParentOrThis,
-            $BackupParentJobId = $null
+            $BackupParentJobId = $null,
+            [switch]$BackupIsTape
         )
         $SourceJobCapture      = $SourceJob
         $ThrowSourceJobCapture = [bool]$ThrowOnGetSourceJob
         $ThrowGetBackupCapture = [bool]$ThrowOnGetBackup
         $FakeBackup            = if ($BackupParentOrThisName -or $null -ne $BackupParentJobId) {
-            script:New-FakeBackup -ParentOrThisName $BackupParentOrThisName -ThrowOnGetParentOrThis:$ThrowOnGetParentOrThis -ParentJobId $BackupParentJobId
+            script:New-FakeBackup -ParentOrThisName $BackupParentOrThisName -ThrowOnGetParentOrThis:$ThrowOnGetParentOrThis -ParentJobId $BackupParentJobId -IsTapeBackup:$BackupIsTape
         } else { $null }
         # $CallCounts is a Hashtable (reference type), captured below as a
         # plain LOCAL alias before .GetNewClosure() runs, then mutated in
@@ -1300,7 +1305,7 @@ Describe 'Tier 2: gated name-based fallback' {
                 )
             } else { @() }
         }
-        Get-VhcJob
+        Get-VhcJob -Experiments
         $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq 'HPE Morpheus - Windows - Linux' }
         $Row.OnDiskGB | Should -Be 72.99
     }
@@ -1611,7 +1616,7 @@ Describe 'Parent backup JobId is preferred over a name match (#270)' {
         Mock Get-VBRJob -MockWith { @($Job) }
         Mock Get-VBRRestorePoint -MockWith { @($Current, $Old) }
 
-        Get-VhcJob | Out-Null
+        Get-VhcJob -Experiments | Out-Null
 
         ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Job A' }).OnDiskGB | Should -Be 40
         $Suppressed = @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'Tier2Suppressed' })
@@ -1647,7 +1652,7 @@ Describe 'Parent backup JobId is preferred over a name match (#270)' {
             if ($null -eq $Backup) { @($OwnPoint, $ByName) } else { @($ByName) }
         }
 
-        Get-VhcJob | Out-Null
+        Get-VhcJob -Experiments | Out-Null
 
         ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Copy X' }).OnDiskGB | Should -Be 20
         @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'Tier2Suppressed' }) | Should -HaveCount 1
@@ -1661,7 +1666,7 @@ Describe 'Parent backup JobId is preferred over a name match (#270)' {
         Mock Get-VBRJob -MockWith { @($Job, $CopyJob) }
         Mock Get-VBRRestorePoint -MockWith { @($Current, $Old) }
 
-        Get-VhcJob | Out-Null
+        Get-VhcJob -Experiments | Out-Null
 
         @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'Tier2Suppressed' }) | Should -HaveCount 1
         Should -Invoke Get-VBRRestorePoint -Times 0 -Exactly -ParameterFilter { $null -ne $Backup }
@@ -1679,7 +1684,7 @@ Describe 'Parent backup JobId is preferred over a name match (#270)' {
             else { @($OwnX) }
         }
 
-        Get-VhcJob | Out-Null
+        Get-VhcJob -Experiments | Out-Null
 
         ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Copy Y2' }).OnDiskGB | Should -Be 0
         ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Copy X2' }).OnDiskGB | Should -Be 20
@@ -1901,7 +1906,7 @@ Describe 'BackupId grouping (ADR 0023): one lookup per group, applied to every r
                 )
             } else { @() }
         }
-        Get-VhcJob
+        Get-VhcJob -Experiments
         $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq 'HPE Morpheus - Windows - Linux' }
         $Row.OnDiskGB | Should -Be 72.99
     }
@@ -2015,7 +2020,7 @@ Describe 'Orphaned/Superseded cache: sweep group retention' {
             } else { @() }
         }
 
-        Get-VhcJob | Out-Null
+        Get-VhcJob -Experiments | Out-Null
 
         $suppressed = $script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'Tier2Suppressed' }
         $suppressed | Should -HaveCount 1
@@ -3091,5 +3096,262 @@ Describe 'Restore point sweep tolerates a backup whose repository no longer exis
         Mock Get-VBRBackup       -MockWith { @() }
         { Get-VhcJob } | Should -Not -Throw
         Should -Invoke Write-LogFile -ParameterFilter { $LogLevel -eq 'ERROR' -and $Message -match 'Restore point sweep failed: Simulated sweep failure' }
+    }
+}
+
+# ---------------------------------------------------------------------------
+# #334: with -Experiments off nothing vHC finds is subtracted from a job's
+# size. A chain tier 2 would mark Tier2Suppressed is counted in its job, and
+# the sweep groups no job counts are summarised in _uncountedRestorePoints.csv
+# from data the sweep already holds.
+# ---------------------------------------------------------------------------
+Describe 'Experiments off: classification never shrinks a job, and the rest is reported (#334)' {
+
+    BeforeEach {
+        $script:CapturedJobRows   = @()
+        $script:CapturedUncounted = @()
+        $script:UncountedWrites   = 0
+        $script:CallCounts        = @{ GetSourceJob = 0; GetBackup = 0 }
+        $script:VhcOrphanedSupersededCache = $null
+        Mock Write-LogFile                 -MockWith { }
+        Mock Get-VBRConfigurationBackupJob -MockWith { $null }
+        Mock Invoke-VhciJobSubCollectors   -MockWith { }
+        Mock Add-VhciModuleError           -MockWith { }
+        Mock Get-VBRBackup                 -MockWith { @() }
+        Mock Export-VhciCsv -MockWith {
+            if ($FileName -eq '_Jobs.csv' -and $InputObject) {
+                $script:CapturedJobRows += @($InputObject)
+            }
+            if ($FileName -eq '_uncountedRestorePoints.csv') {
+                $script:UncountedWrites++
+                if ($InputObject) { $script:CapturedUncounted += @($InputObject) }
+            }
+        }
+
+        # Builds one estate that runs every route the sweep has, so the
+        # invariant below covers them together:
+        #   Job A: tier 1 (two VMs sharing one backup file, #315), plus a
+        #          name-resolved chain of a VM no longer in the job (would be
+        #          Tier2Suppressed, and StaleObject with -Experiments)
+        #   Job B: tier 2 by name only
+        #   Job C: tier 1, plus a chain resolved by parent JobId after a
+        #          rename (would be Tier2Suppressed)
+        #   Copy D: a renamed Backup Copy job, tier 3 through its last backup
+        #   no job: a deleted job's chain (2 points) and a tape chain
+        $script:StorageCalls = @{ N = 0 }
+        $ObjA1 = [guid]'33400000-0000-0000-0000-0000000000a1'
+        $ObjA2 = [guid]'33400000-0000-0000-0000-0000000000a2'
+        $ObjA3 = [guid]'33400000-0000-0000-0000-0000000000a3'
+        $SharedFileA = [guid]'33400000-0000-0000-0000-00000000f00a'
+        $script:JobA = script:New-FakeJob -Name 'Job A' -TypeToString 'HPE Morpheus VME Backup' -ObjectsInJobIds @($ObjA1, $ObjA2)
+        $script:JobB = script:New-FakeJob -Name 'Job B' -TypeToString 'Azure IaaS Backup'
+        $script:JobC = script:New-FakeJob -Name 'Job C' -TypeToString 'HPE Morpheus VME Backup'
+        $script:CopyChild = script:New-FakeJob -Name 'Copy D\per-source child' -TypeToString 'Backup Copy'
+        $script:CopyLastBackup = [PSCustomObject]@{ Name = 'Copy D (original name)' }
+        $script:JobD = script:New-FakeJob -Name 'Copy D' -JobType 'SimpleBackupCopyPolicy' -TypeToString 'Backup Copy' -LastBackup $script:CopyLastBackup
+
+        $script:PointsFor = @{
+            'Job A' = @(
+                (script:New-FakeRestorePoint -Name 'a1' -ObjectId $ObjA1 -StorageId $SharedFileA -ApproxSize 20GB -BackupSize 10GB -SourceJob $script:JobA),
+                (script:New-FakeRestorePoint -Name 'a2' -ObjectId $ObjA2 -StorageId $SharedFileA -ApproxSize 30GB -BackupSize 10GB -SourceJob $script:JobA),
+                (script:New-FakeRestorePoint -Name 'a3-removed-vm' -ObjectId $ObjA3 -ApproxSize 8GB -BackupSize 5GB -ThrowOnGetSourceJob -BackupParentOrThisName 'Job A')
+            )
+            'Job B' = @(
+                (script:New-FakeRestorePoint -Name 'b1' -ApproxSize 12GB -BackupSize 7GB -ThrowOnGetSourceJob -BackupParentOrThisName 'Job B')
+            )
+            'Job C' = @(
+                (script:New-FakeRestorePoint -Name 'c1' -ApproxSize 4GB -BackupSize 2GB -SourceJob $script:JobC),
+                (script:New-FakeRestorePoint -Name 'c2-renamed' -ApproxSize 6GB -BackupSize 3GB -SourceJob $null -BackupParentOrThisName 'Job C (old name)' -BackupParentJobId $script:JobC.Id)
+            )
+            'Copy D' = @(
+                (script:New-FakeRestorePoint -Name 'd1' -ApproxSize 9GB -BackupSize 4GB -SourceJob $script:CopyChild -BackupParentOrThisName 'Copy D (original name)')
+            )
+        }
+        $DeletedBackupId = [guid]'33400000-0000-0000-0000-0000000000de'
+        $DeletedObjectId = [guid]'33400000-0000-0000-0000-0000000000d0'
+        $script:NoJobPoints = @(
+            (script:New-FakeRestorePoint -Name 'gone-old' -BackupId $DeletedBackupId -ObjectId $DeletedObjectId -CreationTimeUtc ((Get-Date).AddDays(-2)) -ApproxSize 50GB -BackupSize 1GB -ThrowOnGetSourceJob -BackupParentOrThisName 'Deleted Job'),
+            (script:New-FakeRestorePoint -Name 'gone-new' -BackupId $DeletedBackupId -ObjectId $DeletedObjectId -CreationTimeUtc (Get-Date) -ApproxSize 60GB -BackupSize 1GB -ThrowOnGetSourceJob -BackupParentOrThisName 'Deleted Job'),
+            (script:New-FakeRestorePoint -Name 'tape' -ApproxSize 9GB -BackupSize 9GB -ThrowOnGetSourceJob -BackupParentOrThisName 'Old Tape Job' -BackupIsTape)
+        )
+        # No job counts these, so their backup files must never be read.
+        $Counter = $script:StorageCalls
+        foreach ($Point in $script:NoJobPoints) {
+            $Point | Add-Member -MemberType ScriptMethod -Name GetStorage -Force -Value {
+                $Counter.N = $Counter.N + 1
+                throw 'GetStorage must not be called on a restore point no job counts'
+            }.GetNewClosure()
+        }
+
+        $AllPoints = @($script:PointsFor.Values | ForEach-Object { $_ }) + $script:NoJobPoints
+        $CopyPoint = $script:PointsFor['Copy D'][0]
+        $script:AllSweepPoints = $AllPoints
+        Mock Get-VBRJob -MockWith { @($script:JobA, $script:JobB, $script:JobC, $script:JobD) }
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -eq $Backup) { $script:AllSweepPoints }
+            elseif ($Backup.Name -eq 'Copy D (original name)') { @($script:PointsFor['Copy D'][0]) }
+            else { @() }
+        }
+
+        function script:Get-ExpectedBytes {
+            param([object[]]$Points)
+            $Seen = @{}
+            $Total = [double]0
+            foreach ($P in $Points) {
+                $Key = $P.StorageIdValue.ToString()
+                if ($Seen.ContainsKey($Key)) { continue }
+                $Seen[$Key] = $true
+                $Total += $P.BackupSizeValue
+            }
+            $Total
+        }
+    }
+
+    It 'counts a would-be Tier2Suppressed chain in its job''s OnDiskGB and OriginalSize, and caches no Tier2Suppressed entry' {
+        $HpeJob = script:New-FakeJob -Name 'HPE Morpheus - Windows - Linux' -TypeToString 'HPE Morpheus VME Backup'
+        Mock Get-VBRJob -MockWith { @($HpeJob) }
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -eq $Backup) {
+                @(
+                    (script:New-FakeRestorePoint -Name 'Windows01-current' -ObjectId ([guid]'88888888-8888-8888-8888-888888888881') -ApproxSize 190GB -BackupSize 72.99GB -SourceJob $HpeJob),
+                    (script:New-FakeRestorePoint -Name 'Windows01-stale' -ObjectId ([guid]'88888888-8888-8888-8888-888888888882') -ApproxSize 190GB -BackupSize 117GB -ThrowOnGetSourceJob -BackupParentOrThisName 'HPE Morpheus - Windows - Linux')
+                )
+            } else { @() }
+        }
+        Get-VhcJob | Out-Null
+        $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq 'HPE Morpheus - Windows - Linux' }
+        $Row.OnDiskGB     | Should -Be 189.99
+        $Row.OriginalSize | Should -Be 380GB
+        @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'Tier2Suppressed' }) | Should -HaveCount 0
+    }
+
+    It 'still suppresses that chain with -Experiments (behaviour unchanged) and writes no uncounted summary' {
+        $HpeJob = script:New-FakeJob -Name 'HPE Morpheus - Windows - Linux' -TypeToString 'HPE Morpheus VME Backup'
+        Mock Get-VBRJob -MockWith { @($HpeJob) }
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -eq $Backup) {
+                @(
+                    (script:New-FakeRestorePoint -Name 'Windows01-current' -ObjectId ([guid]'88888888-8888-8888-8888-888888888881') -ApproxSize 190GB -BackupSize 72.99GB -SourceJob $HpeJob),
+                    (script:New-FakeRestorePoint -Name 'Windows01-stale' -ObjectId ([guid]'88888888-8888-8888-8888-888888888882') -ApproxSize 190GB -BackupSize 117GB -ThrowOnGetSourceJob -BackupParentOrThisName 'HPE Morpheus - Windows - Linux')
+                )
+            } else { @() }
+        }
+        Get-VhcJob -Experiments | Out-Null
+        $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq 'HPE Morpheus - Windows - Linux' }
+        $Row.OnDiskGB | Should -Be 72.99
+        @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'Tier2Suppressed' }) | Should -HaveCount 1
+        $script:UncountedWrites | Should -Be 0
+    }
+
+    It 'invariant: no job''s reported size is below the restore points matched to it, on every sweep route' {
+        Get-VhcJob | Out-Null
+
+        foreach ($JobName in $script:PointsFor.Keys) {
+            $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq $JobName }
+            $Row | Should -Not -BeNullOrEmpty -Because "$JobName must be exported"
+            $Points = $script:PointsFor[$JobName]
+            $ExpectedBytes = script:Get-ExpectedBytes -Points $Points
+            ([double]$Row.OnDiskGB * 1GB) | Should -BeGreaterOrEqual ($ExpectedBytes - 1) -Because "OnDiskGB of $JobName must cover every backup file of its matched restore points"
+            $ExpectedSource = ($Points | Group-Object { $_.ObjectId } | ForEach-Object { ($_.Group | Sort-Object CreationTimeUtc -Descending | Select-Object -First 1).ApproxSize } | Measure-Object -Sum).Sum
+            [double]$Row.OriginalSize | Should -BeGreaterOrEqual $ExpectedSource -Because "OriginalSize of $JobName must cover every matched object"
+        }
+        @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -in 'Tier2Suppressed', 'StaleObject' }) | Should -HaveCount 0
+    }
+
+    It 'pins the exact sizes on the mixed estate (shared file counted once, every route counted)' {
+        Get-VhcJob | Out-Null
+        ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Job A' }).OnDiskGB  | Should -Be 15
+        ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Job B' }).OnDiskGB  | Should -Be 7
+        ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Job C' }).OnDiskGB  | Should -Be 5
+        ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Copy D' }).OnDiskGB | Should -Be 4
+    }
+
+    It 'with -Experiments the same estate partitions the removed VM and both would-be-suppressed chains out' {
+        Get-VhcJob -Experiments | Out-Null
+        @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'Tier2Suppressed' }) | Should -HaveCount 2
+        ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Job A' }).OnDiskGB | Should -Be 10
+        ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Job C' }).OnDiskGB | Should -Be 2
+    }
+
+    It 'writes one uncounted row from the sweep''s own data: deleted-job chain counted, tape left out' {
+        Get-VhcJob | Out-Null
+        $script:UncountedWrites   | Should -Be 1
+        $script:CapturedUncounted | Should -HaveCount 1
+        $Row = $script:CapturedUncounted[0]
+        $Row.SweepRan          | Should -BeTrue
+        $Row.GroupCount        | Should -Be 1
+        $Row.RestorePointCount | Should -Be 2
+        $Row.SourceBytes       | Should -Be ([long]60GB)
+    }
+
+    It 'makes no extra SDK call for the uncounted total: no GetStorage() on those points, one GetBackup() per tier-2 group' {
+        Get-VhcJob | Out-Null
+        $script:StorageCalls.N | Should -Be 0
+        # Groups that reach tier 2: a3, b1, c2, d1, the deleted chain, tape.
+        $script:CallCounts.GetBackup | Should -Be 6
+    }
+
+    It 'writes SweepRan=False with zero counts when every job is an allowlisted type (sweep not run)' {
+        Mock Get-VBRJob -MockWith { @( (script:New-FakeJob -Name 'VMwareJob' -TypeToString 'VMware Backup' -LastBackup ([PSCustomObject]@{ Id = [guid]::NewGuid() })) ) }
+        Mock Get-VBRRestorePoint -MockWith { @( (script:New-FakeRestorePoint -ApproxSize 9GB -BackupSize 6GB) ) }
+        Get-VhcJob | Out-Null
+        $script:CapturedUncounted | Should -HaveCount 1
+        $script:CapturedUncounted[0].SweepRan          | Should -BeFalse
+        $script:CapturedUncounted[0].GroupCount        | Should -Be 0
+        $script:CapturedUncounted[0].RestorePointCount | Should -Be 0
+        $script:CapturedUncounted[0].SourceBytes       | Should -Be 0
+    }
+
+    It 'writes SweepRan=False with zero counts, never a partial total, when the sweep throws' {
+        $script:BulkSweepThrew = $false
+        Mock Get-VBRBackup -MockWith { if ($script:BulkSweepThrew) { throw 'Simulated Get-VBRBackup failure' } else { @() } }
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -eq $Backup) { $script:BulkSweepThrew = $true; throw 'Simulated sweep failure' }
+            @()
+        }
+        Get-VhcJob | Out-Null
+        $script:CapturedUncounted | Should -HaveCount 1
+        $script:CapturedUncounted[0].SweepRan   | Should -BeFalse
+        $script:CapturedUncounted[0].GroupCount | Should -Be 0
+    }
+
+    It 'counts an uncounted chain with 0 bytes, without throwing, when its restore points carry no ApproxSize (older VBR)' {
+        $Lonely = script:New-FakeJob -Name 'Plugin Job' -TypeToString 'HPE Morpheus VME Backup'
+        $NoSize = script:New-FakeRestorePoint -Name 'old-build' -ThrowOnGetSourceJob -BackupParentOrThisName 'Gone Job'
+        $NoSize.PSObject.Properties.Remove('ApproxSize')
+        Mock Get-VBRJob -MockWith { @($Lonely) }
+        Mock Get-VBRRestorePoint -MockWith { if ($null -eq $Backup) { @($NoSize) } else { @() } }
+        { Get-VhcJob | Out-Null } | Should -Not -Throw
+        $script:CapturedUncounted[0].SweepRan    | Should -BeTrue
+        $script:CapturedUncounted[0].GroupCount  | Should -Be 1
+        $script:CapturedUncounted[0].SourceBytes | Should -Be 0
+    }
+
+    It 'keeps the job export when writing the uncounted summary fails' {
+        Mock Export-VhciCsv -MockWith {
+            if ($FileName -eq '_uncountedRestorePoints.csv') { throw 'disk full' }
+            if ($FileName -eq '_Jobs.csv' -and $InputObject) { $script:CapturedJobRows += @($InputObject) }
+        }
+        { Get-VhcJob | Out-Null } | Should -Not -Throw
+        $script:CapturedJobRows | Should -HaveCount 4
+        Should -Invoke Write-LogFile -ParameterFilter { $Message -like '*Could not write _uncountedRestorePoints.csv*' -and $LogLevel -eq 'WARNING' }
+    }
+}
+
+Describe 'Get-VhciNewestApproxSize (#334)' {
+    It 'takes the newest point''s ApproxSize, not the largest or the first' {
+        $Old = [PSCustomObject]@{ ApproxSize = 80GB; CreationTimeUtc = (Get-Date).AddDays(-5) }
+        $New = [PSCustomObject]@{ ApproxSize = 60GB; CreationTimeUtc = (Get-Date) }
+        Get-VhciNewestApproxSize -RestorePoints @($Old, $New) | Should -Be 60GB
+        Get-VhciNewestApproxSize -RestorePoints @($New, $Old) | Should -Be 60GB
+    }
+
+    It 'returns 0 for no points or points without ApproxSize' {
+        Get-VhciNewestApproxSize -RestorePoints @() | Should -Be 0
+        Get-VhciNewestApproxSize -RestorePoints @([PSCustomObject]@{ CreationTimeUtc = (Get-Date) }) | Should -Be 0
+    }
+
+    It 'still uses a point with no usable CreationTimeUtc when it is the only sized one' {
+        Get-VhciNewestApproxSize -RestorePoints @([PSCustomObject]@{ ApproxSize = 5GB; CreationTimeUtc = $null }) | Should -Be 5GB
     }
 }
