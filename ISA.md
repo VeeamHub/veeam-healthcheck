@@ -147,9 +147,9 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 - [ ] **ISC-334.4**: With experiments off and the sweep run, `Get-VhcJob` writes `_uncountedRestorePoints.csv` (`SweepRan=True`, `GroupCount`, `RestorePointCount`, `SourceBytes` = newest `ApproxSize` per unresolved non-tape chain) from the sweep's own data: no `GetStorage()` on those points and no `GetBackup()` beyond tier 2's one per chain. Without the sweep (allowlist-only estate, or the sweep threw) it writes `SweepRan=False` with zero counts; with experiments on it writes nothing. A write failure never costs `_Jobs.csv`.
 - [ ] **ISC-334.5**: With experiments off, the console (after CSV validation), the Jobs section (`<p class="label" id="uncounted-restore-points">`, after the job size totals) and the JSON export (`UncountedRestorePoints`: `Evaluated`, `SweepRan`, `NotEvaluatedReason`, `GroupCount`, `RestorePointCount`, `SourceBytes`) give the same answer: "N restore point chains (X GB of source data) aren't counted against any job. Set VHC_EXPERIMENTS=1 …", or that it was not evaluated and why. Nothing is shown when the sweep found 0; with experiments on, none of the three appears and the JSON field is `null`.
 - [ ] **ISC-334.6**: **Anti:** A CSV folder without `_uncountedRestorePoints.csv` (older build) reports without error and says "not evaluated"; the note and JSON carry numbers only, never a job, VM, repository or server name; no CSS change.
-- [ ] **ISC-199.1**: A `GetStorage()` failure on one restore point keeps the job's readable on-disk total and source size, never a silent 0/0.
-- [ ] **ISC-199.2**: Every failed storage lookup logs one WARNING naming the job and the restore point, including when every lookup fails.
-- [ ] **ISC-199.3**: Backup files shared between restore points are still counted once after a lookup fails.
+- [x] **ISC-199.1**: A `GetStorage()` failure on one restore point keeps the job's readable on-disk total and source size, never a silent 0/0. — evidence: Pester 162/0 on the Mini, 4 fail on dev; ZBook .NET suite 2150/0 (2026-12-20)
+- [x] **ISC-199.2**: Every failed storage lookup logs one WARNING naming the job and the restore point, including when every lookup fails. — evidence: Pester 162/0 on the Mini, 4 fail on dev; ZBook .NET suite 2150/0 (2026-12-20)
+- [x] **ISC-199.3**: Backup files shared between restore points are still counted once after a lookup fails. — evidence: Pester 162/0 on the Mini, 4 fail on dev; ZBook .NET suite 2150/0 (2026-12-20)
 
 ## Test Strategy
 
