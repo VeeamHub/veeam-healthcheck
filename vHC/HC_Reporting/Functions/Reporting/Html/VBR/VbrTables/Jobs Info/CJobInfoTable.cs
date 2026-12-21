@@ -436,6 +436,15 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.Jobs_Info
                 this.log.Error("\t" + e.Message);
             }
 
+            try
+            {
+                s += this.RenderPluginJobs(scrub);
+            }
+            catch (Exception e)
+            {
+                this.log.Error("Plugin Job Data import failed: " + e.Message);
+            }
+
             s += this.form.SectionEndNoTable(summary);
 
             // JSON job info capture
@@ -531,6 +540,43 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.Jobs_Info
             }
 
             return s;
+        }
+
+        private string RenderPluginJobs(bool scrub)
+        {
+            CCsvParser csv = new();
+            var jobs = csv.PluginCsvParser().ToList();
+            if (jobs.Count == 0)
+                return string.Empty;
+
+            var repositories = csv.GetDynamicSobr().Cast<object>()
+                .Concat(csv.GetDynamicRepo().Cast<object>())
+                .Select(row => (Id: CDynamicCsvRecord.GetString(row, "Id"),
+                    Name: CDynamicCsvRecord.GetString(row, "Name")))
+                .Where(repo => !string.IsNullOrEmpty(repo.Id) && !string.IsNullOrEmpty(repo.Name))
+                .ToLookup(repo => repo.Id, repo => repo.Name, StringComparer.OrdinalIgnoreCase);
+
+            string result = string.Empty;
+            foreach (var group in jobs.GroupBy(job => string.IsNullOrWhiteSpace(job.Type) ? "Unknown" : job.Type,
+                         StringComparer.OrdinalIgnoreCase).OrderBy(group => group.Key))
+            {
+                string slug = Uri.EscapeDataString(group.Key.ToLowerInvariant());
+                var table = new CSectionTable<CPluginCsvInfo>("jobTable-plugin-" + slug, "Plugin " + group.Key + " Jobs")
+                    .Column("Job Name", string.Empty, job =>
+                        scrub ? CGlobals.Scrubber.ScrubItem(job.Name, ScrubItemType.Job) : job.Name, leftAlign: true)
+                    .Column("Target Repository", string.Empty, job =>
+                    {
+                        string repository = repositories[job.TargetRepositoryId].FirstOrDefault() ?? job.TargetRepositoryId;
+                        return scrub ? CGlobals.Scrubber.ScrubItem(repository, ScrubItemType.Repository) : repository;
+                    })
+                    .Column("Enabled", string.Empty, job => job.IsEnabled)
+                    .Column("Description", string.Empty, job =>
+                        scrub ? CGlobals.Scrubber.ScrubItem(job.Description, ScrubItemType.Item) : job.Description);
+
+                result += table.Render(group.OrderBy(job => job.Name));
+            }
+
+            return result;
         }
 
         private string SetGenericJobTablHeader(bool useSourceSize, string jobType = null)

@@ -50,6 +50,8 @@ checksums, and scan results.
 
 ### Fixed
 
+- Job Info now lists plug-in jobs by type, including their target repository and enabled state, so its plug-in count matches Job Summary. ([#241](https://github.com/VeeamHub/veeam-healthcheck/issues/241))
+
 - Job sizes with `VHC_EXPERIMENTS` off: when an estate has a job type that runs the restore-point sweep (Backup
   Copy, NAS, plug-ins), a chain that resolved to a job already matched another way was still left out of that
   job's on-disk and source size, with nothing in the report saying so. It is now counted in the job; it is only
