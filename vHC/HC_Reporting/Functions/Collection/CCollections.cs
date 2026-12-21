@@ -362,7 +362,8 @@ namespace VeeamHealthCheck.Functions.Collection
                     // Dynamic fallback when remote + Auto + no local detection
                     if (CGlobals.TargetProductType == TargetProduct.Auto && CGlobals.REMOTEEXEC && !runVbr && !runVb365)
                     {
-                        (runVbr, runVb365) = this.DynamicFallback();
+                        using var functions = new CClientFunctions();
+                        (runVbr, runVb365) = this.DynamicFallback(this.TryModuleLoad, functions.RunVbrPreflightGateForDynamicFallback);
 
                         if (runVbr)
                         {
@@ -371,7 +372,6 @@ namespace VeeamHealthCheck.Functions.Collection
                             // CGlobals.VBRMAJORVERSION stays 0 unless detected here. Left at 0,
                             // PSInvoker picks PowerShell 5.1 against a VBR 13+ target, which then
                             // fails deep inside the collection script's Import-Module call. #233.
-                            using var functions = new CClientFunctions();
                             functions.RunVbrPreflightGateForDynamicFallback();
                         }
                     }
@@ -404,12 +404,17 @@ namespace VeeamHealthCheck.Functions.Collection
                         CGlobals.Logger.Info("Checking VB365 MFA Access...", false);
                         if (!this.TestPsMfaVb365(p))
                         {
-                            this.ExecVb365Scripts(p);
+                            this.ExecVb365Scripts(p.InvokeVb365Collect);
                         }
                         else
                         {
+                            CGlobals.Logger.Warning("Skipping VB365 collection after the MFA access check.", false);
                             this.WeighSuccessContinuation();
                         }
+                    }
+                    else
+                    {
+                        CGlobals.Logger.Debug("Skipping VB365 collection: product was not selected.");
                     }
                 }
                 catch (Exception ex)
@@ -825,25 +830,21 @@ namespace VeeamHealthCheck.Functions.Collection
             // loads the manifest. Logging here would duplicate those warnings.
         }
 
-        private void ExecVb365Scripts(PSInvoker p)
+        internal void ExecVb365Scripts(Func<bool> invokeVb365Collect)
         {
-            if (CGlobals.EffectiveIsVb365)
-            {
-                CGlobals.Logger.Info("Entering vb365 ps invoker", false);
-
-                this.SCRIPTSUCCESS = p.InvokeVb365Collect();
-            }
+            // No EffectiveIsVb365 guard here — callers (including DynamicFallback) already
+            // determined runVb365=true; EffectiveIsVb365 remains false in the remote+auto case.
+            CGlobals.Logger.Info("Entering vb365 ps invoker", false);
+            this.SCRIPTSUCCESS = invokeVb365Collect();
         }
 
-        private bool TryModuleLoad(string moduleName, string productLabel, int timeoutSeconds = 15)
+        internal bool TryModuleLoad(string moduleName, string productLabel, int timeoutSeconds = 15)
         {
             try
             {
-                CGlobals.Logger.Info($"[Dynamic Fallback] Trying {productLabel} connection to {CGlobals.REMOTEHOST}...", false);
+                CGlobals.Logger.Info($"[Dynamic Fallback] Testing local {productLabel} PowerShell module...", false);
 
-                string pwshPath = @"C:\Program Files\PowerShell\7\pwsh.exe";
-                if (!File.Exists(pwshPath))
-                    pwshPath = "powershell.exe";
+                string pwshPath = CPowerShellVersionChecker.FindPwshExecutable() ?? "powershell.exe";
 
                 string script = $"Import-Module {moduleName} -WarningAction Ignore -ErrorAction Stop";
                 string args = $"-NoProfile -ExecutionPolicy Bypass -Command \"{script}\"";
@@ -864,7 +865,7 @@ namespace VeeamHealthCheck.Functions.Collection
                 if (!exited)
                 {
                     try { process.Kill(); } catch { }
-                    CGlobals.Logger.Info($"[Dynamic Fallback] {productLabel} connection timed out", false);
+                    CGlobals.Logger.Info($"[Dynamic Fallback] {productLabel} module load timed out", false);
                     return false;
                 }
 
@@ -879,21 +880,26 @@ namespace VeeamHealthCheck.Functions.Collection
             }
         }
 
-        private (bool runVbr, bool runVb365) DynamicFallback()
+        internal (bool runVbr, bool runVb365) DynamicFallback(
+            Func<string, string, int, bool> tryModuleLoad, Action runVbrPreflight)
         {
             CGlobals.Logger.Info("No product type specified for remote server. Attempting auto-detection...", false);
 
             // Try both — VBR first (more common deployment)
-            bool vbrAvailable = this.TryModuleLoad("Veeam.Backup.PowerShell", "VBR", timeoutSeconds: 15);
-            bool vb365Available = this.TryModuleLoad("Veeam.Archiver.PowerShell", "VB365", timeoutSeconds: 15);
+            bool vbrAvailable = tryModuleLoad("Veeam.Backup.PowerShell", "VBR", 15);
+            bool vb365Available = tryModuleLoad("Veeam.Archiver.PowerShell", "VB365", 15);
 
             if (!vbrAvailable && !vb365Available)
             {
-                string msg = $"Unable to connect to {CGlobals.REMOTEHOST} as either VBR or VB365.\n\n" +
-                             "Please verify:\n" +
-                             "1. The server name/IP is correct\n" +
-                             "2. VBR or VB365 is installed and running\n" +
-                             "3. Use /vbr or /vb365 flag to specify the product type";
+                // An incompatible local PowerShell can prevent the VBR module from loading,
+                // so the normal VBR preflight after a successful probe would never be reached.
+                // Check before displaying the generic failure; a usable VB365 module must
+                // still be able to proceed without a VBR-specific preflight.
+                runVbrPreflight();
+
+                string msg = "Unable to load either the VBR or VB365 PowerShell module on this computer.\n\n" +
+                             "Verify that the matching Veeam console and PowerShell module are installed locally.\n" +
+                             "Use the /vbr or /vb365 flag to specify the product type.";
                 CGlobals.Logger.Error(msg, false);
                 CGlobals.UserFacingError = msg;
                 return (false, false);
