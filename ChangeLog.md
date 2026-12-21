@@ -50,8 +50,8 @@ checksums, and scan results.
 
 ### Fixed
 
-- Job sizes: a restore point with an unresolvable storage record no longer discards the job's readable
-  on-disk or source sizes. Each failed storage lookup logs a WARNING naming the job and restore point. ([#199](https://github.com/VeeamHub/veeam-healthcheck/issues/199))
+- Remote Auto detection now honors a successful VB365 module probe when dispatching collection. ([#235](https://github.com/VeeamHub/veeam-healthcheck/issues/235))
+- Remote Auto detection resolves PowerShell 7 from PATH and checks the local VBR PowerShell requirement when neither module loads, so a missing or outdated PowerShell installation produces the existing version error. ([#236](https://github.com/VeeamHub/veeam-healthcheck/issues/236))
 - Job sizes with `VHC_EXPERIMENTS` off: when an estate has a job type that runs the restore-point sweep (Backup
   Copy, NAS, plug-ins), a chain that resolved to a job already matched another way was still left out of that
   job's on-disk and source size, with nothing in the report saying so. It is now counted in the job; it is only
