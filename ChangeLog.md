@@ -50,6 +50,7 @@ checksums, and scan results.
 
 ### Fixed
 
+- VBR report sections now follow the sidebar's order, so consecutive navigation links lead to consecutive report sections. ([#185](https://github.com/VeeamHub/veeam-healthcheck/issues/185))
 - Job sizes with `VHC_EXPERIMENTS` off: when an estate has a job type that runs the restore-point sweep (Backup
   Copy, NAS, plug-ins), a chain that resolved to a job already matched another way was still left out of that
   job's on-disk and source size, with nothing in the report saying so. It is now counted in the job; it is only
