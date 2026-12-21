@@ -775,6 +775,65 @@ Describe 'Performance gate: sweep triggers on unrecognized job types' {
         ($script:CapturedJobRows | Where-Object { $_.Name -eq 'MixedFileJob' }).OnDiskGB | Should -Be 14
     }
 
+    It 'keeps readable storage and source sizes after a GetStorage failure for <TypeToString> (#199)' -ForEach @(
+        @{ TypeToString = 'VMware Backup' }
+        @{ TypeToString = 'Entra ID Backup' }
+    ) {
+        $Job = script:New-FakeJob -Name 'MixedStorageJob' -TypeToString $TypeToString -LastBackup ([PSCustomObject]@{ Id = [guid]::NewGuid() })
+        $Broken = script:New-FakeRestorePoint -Name 'BrokenPoint' -Type 'Full' -SourceJob $Job -StorageId ([guid]::Empty) -ApproxSize 5GB
+        $Broken | Add-Member -MemberType ScriptMethod -Name GetStorage -Force -Value {
+            throw "Storage with id '00000000-0000-0000-0000-000000000000' was not found"
+        }
+        $Shared = [guid]::NewGuid()
+        $Points = @(
+            (script:New-FakeRestorePoint -SourceJob $Job -StorageId $Shared -BackupSize 2GB -ApproxSize 3GB)
+            $Broken
+            (script:New-FakeRestorePoint -SourceJob $Job -StorageId $Shared -BackupSize 2GB -ApproxSize 4GB)
+            (script:New-FakeRestorePoint -SourceJob $Job -BackupSize 4GB -ApproxSize 6GB)
+        )
+        Mock Get-VBRJob -MockWith { @($Job) }
+        Mock Get-VBRRestorePoint -MockWith { $Points }
+
+        Get-VhcJob
+
+        $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq 'MixedStorageJob' }
+        $Row.OnDiskGB | Should -Be 6
+        $Row.OriginalSize | Should -Be 18GB
+        Should -Invoke Write-LogFile -Exactly -Times 1 -ParameterFilter {
+            $LogLevel -eq 'WARNING' -and $Message -like '*MixedStorageJob*BrokenPoint*Storage with id*was not found*'
+        }
+    }
+
+    It 'warns for every unreadable restore point with ApproxSize <ApproxSize> (#199)' -ForEach @(
+        @{ ApproxSize = 0; ExpectedSourceSize = 0 }
+        @{ ApproxSize = 5GB; ExpectedSourceSize = 10GB }
+    ) {
+        $Job = script:New-FakeJob -Name 'Entra ID Tenant Backup' -TypeToString 'Entra ID Backup'
+        $Points = @(
+            (script:New-FakeRestorePoint -Name 'FirstPoint' -Type 'Full' -SourceJob $Job -StorageId ([guid]::Empty) -ApproxSize $ApproxSize)
+            (script:New-FakeRestorePoint -Name 'SecondPoint' -Type 'Full' -SourceJob $Job -StorageId ([guid]::Empty) -ApproxSize $ApproxSize)
+        )
+        foreach ($Point in $Points) {
+            $Point | Add-Member -MemberType ScriptMethod -Name GetStorage -Force -Value {
+                throw "Storage with id '00000000-0000-0000-0000-000000000000' was not found"
+            }
+        }
+        Mock Get-VBRJob -MockWith { @($Job) }
+        Mock Get-VBRRestorePoint -MockWith { $Points }
+
+        Get-VhcJob
+
+        $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq 'Entra ID Tenant Backup' }
+        $Row.OnDiskGB | Should -Be 0
+        $Row.OriginalSize | Should -Be $ExpectedSourceSize
+        Should -Invoke Write-LogFile -Exactly -Times 1 -ParameterFilter {
+            $LogLevel -eq 'WARNING' -and $Message -like '*Entra ID Tenant Backup*FirstPoint*Storage with id*was not found*'
+        }
+        Should -Invoke Write-LogFile -Exactly -Times 1 -ParameterFilter {
+            $LogLevel -eq 'WARNING' -and $Message -like '*Entra ID Tenant Backup*SecondPoint*Storage with id*was not found*'
+        }
+    }
+
     It 'logs how many backup files a job''s restore points are in (#315)' {
         $Shared = [guid]::NewGuid()
         Mock Get-VBRJob -MockWith {

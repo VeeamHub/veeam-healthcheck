@@ -22,19 +22,26 @@ function Get-VhciStorageKey {
 
 function Measure-VhciDistinctStorageSize {
     [CmdletBinding()]
-    param([object[]]$RestorePoints)
+    param(
+        [object[]]$RestorePoints,
+        [string]$JobName
+    )
 
     $Keys       = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $TotalBytes = [double]0
     $PointCount = 0
     $FileCount  = 0
 
-    # foreach over a plain array: GetStorage() failures propagate to the caller,
-    # which decides whether one unreadable point voids the whole total.
+    # A missing storage record only costs that point's on-disk contribution (#199).
     foreach ($RestorePoint in @($RestorePoints)) {
         if ($null -eq $RestorePoint) { continue }
         $PointCount++
-        $Storage = $RestorePoint.GetStorage()
+        try {
+            $Storage = $RestorePoint.GetStorage()
+        } catch {
+            try { Write-LogFile "Job '$JobName': could not read backup size for restore point '$($RestorePoint.Name)' - $($_.Exception.Message)" -LogLevel "WARNING" } catch {}
+            continue
+        }
         if ($null -eq $Storage) { continue }
         $Key = Get-VhciStorageKey -Storage $Storage
         if ($null -ne $Key -and -not $Keys.Add($Key)) { continue }

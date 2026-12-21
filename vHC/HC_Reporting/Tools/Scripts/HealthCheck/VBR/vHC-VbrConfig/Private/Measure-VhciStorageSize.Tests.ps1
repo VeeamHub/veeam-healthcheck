@@ -6,6 +6,7 @@
 
 BeforeAll {
     . $PSCommandPath.Replace('.Tests.ps1', '.ps1')
+    . (Join-Path (Split-Path -Parent $PSScriptRoot) 'Public/Write-LogFile.ps1')
 
     function script:New-FakePoint {
         param($StorageId, [double]$BackupSize = 1GB, [switch]$NullStorage, [switch]$Throw)
@@ -71,7 +72,18 @@ Describe 'Measure-VhciDistinctStorageSize' {
         $r.TotalBytes | Should -Be 0
         $r.FileCount  | Should -Be 0
     }
-    It 'lets a GetStorage() failure propagate, as the per-point sum did' {
-        { Measure-VhciDistinctStorageSize -RestorePoints @((New-FakePoint -Throw)) } | Should -Throw '*GetStorage failed*'
+    It 'skips a GetStorage() failure and preserves counted file keys (#199)' {
+        Mock Write-LogFile {}
+        $s = [guid]::NewGuid()
+        $r = Measure-VhciDistinctStorageSize -JobName 'TestJob' -RestorePoints @(
+            (New-FakePoint -Throw), (New-FakePoint $s 2GB), (New-FakePoint $s 2GB)
+        )
+        $r.TotalBytes | Should -Be 2GB
+        $r.PointCount | Should -Be 3
+        $r.FileCount | Should -Be 1
+        @($r.Keys) | Should -Be @($s.ToString())
+        Should -Invoke Write-LogFile -Exactly -Times 1 -ParameterFilter {
+            $LogLevel -eq 'WARNING' -and $Message -like '*TestJob*restore point ''p''*GetStorage failed*'
+        }
     }
 }
