@@ -487,18 +487,12 @@ namespace VeeamHealthCheck.Startup
         }
 
         /// <summary>
-        /// Unconditional variant of RunVbrPreflightGateIfTargeted(), for callers that have
-        /// already confirmed VBR is the target through some means other than EffectiveIsVbr -
-        /// currently only CCollections.ExecPSScripts()'s DynamicFallback-confirmed branch, where
-        /// a successful local Import-Module probe (TryModuleLoad(), not a remote connection)
-        /// established that the VBR module is installed locally and therefore VBR is worth
-        /// detecting a version for. Named for that one caller deliberately: unlike
-        /// RunVbrPreflightGateIfTargeted(), this has NO target check at all, so calling it from
-        /// anywhere that hasn't already confirmed VBR by some other means - e.g. ModeCheck(),
-        /// whose past misuse of the ungated path is exactly what RunVbrPreflightGateIfTargeted()'s
-        /// EffectiveIsVbr gate exists to prevent, see GetVbrVersion_MethodVisibility_IsPrivate's
-        /// test comment - can reach ValidatePowerShellVersionMeetsVbrRequirement() ->
-        /// Environment.Exit() for a run that never touches VBR at all. See issue #233.
+        /// Unconditional variant of RunVbrPreflightGateIfTargeted(), called only by the
+        /// DynamicFallback path. After a successful VBR module import it detects the version
+        /// and checks the local PowerShell requirement (#233). When neither module loads, it
+        /// checks whether that same requirement prevented the VBR probe from succeeding (#236).
+        /// Other callers must use the targeted gate or ungated DetectVbrVersion as appropriate:
+        /// this gate can terminate the process if the local VBR installation needs newer PowerShell.
         /// </summary>
         internal void RunVbrPreflightGateForDynamicFallback()
         {
@@ -511,7 +505,7 @@ namespace VeeamHealthCheck.Startup
         /// RunVbrPreflightGateIfTargeted() (gated on EffectiveIsVbr, the choke point reached from
         /// StartCollections() for both the GUI Run button and every CLI run path) and the
         /// unconditional RunVbrPreflightGateForDynamicFallback() (called only from
-        /// CCollections.ExecPSScripts()'s DynamicFallback-confirmed-VBR branch, issue #233) -
+        /// CCollections.ExecPSScripts()'s DynamicFallback path, issues #233 and #236) -
         /// never called directly. Every other caller (ModeCheck, RunHotfixDetector, early CLI
         /// arg-parsing detection) must call the ungated DetectVbrVersion instead, so a
         /// too-old-PowerShell machine doesn't hard-exit a feature that never touches the
