@@ -37,6 +37,7 @@ other three belong to the project's `ISA.md` (its acceptance criteria).
   indented lines.
 - **Criterion ids:** `ISC-<issue>.<n>`, so two PRs never pick the same id.
 - **Test Strategy:** rows only, no table header.
+- **Links:** full `https://` addresses. A relative link breaks when the entry moves to another file.
 - Correcting or ticking a line that is already in `ChangeLog.md` or `ISA.md` is still an edit to that file.
 
 ## Commands

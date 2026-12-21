@@ -6,7 +6,7 @@
     Format and rules: changes/README.md.
 
     Check (default)         every fragment parses and folds cleanly. Writes nothing.
-    -Against <ref>          also fails when ChangeLog.md or ISA.md gained entries since <ref> without a fold.
+    -Against <ref>          also fails when ChangeLog.md or ISA.md gained entries since <ref> that no deleted fragment held.
     -Preview                prints the [Unreleased] section as it would read after a fold. Writes nothing.
     -Stamp x.y.z            folds, renames [Unreleased] to [x.y.z] - <date>, and deletes the folded fragments.
 .EXAMPLE
@@ -42,19 +42,21 @@ if ($Against) {
     git -C $RepoRoot rev-parse --verify --quiet "$Against^{commit}" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "cannot read '$Against'" }
     $readAt = { param($p) (@(git -C $RepoRoot show "${Against}:$p" 2>$null) -join "`n") }
-    $was = Measure-VhcAppend -Changelog (& $readAt 'ChangeLog.md') -Isa (& $readAt 'ISA.md')
-    $now = Measure-VhcAppend -Changelog $changelog -Isa $isa
-    # A fold moves entries out of fragments, so it removes the files it folded.
-    $folded = @(git -C $RepoRoot diff --no-renames --name-only --diff-filter=D $Against -- changes/unreleased).Count -gt 0
-    if (-not $folded) {
-        foreach ($k in $now.Keys) {
-            if ($now[$k] -gt $was[$k]) { $problems += "$k grew from $($was[$k]) to $($now[$k]). Put new entries in changes/unreleased/<issue>-<slug>.md instead (changes/README.md), so PRs do not conflict." }
-        }
+    # A release fold moves entries out of the fragments it deletes, so only their own text may arrive this way.
+    $folded = @(git -C $RepoRoot -c core.quotePath=false diff --no-renames --name-only --diff-filter=D $Against -- changes/unreleased | ForEach-Object { & $readAt $_ })
+    $direct = @(Get-VhcDirectAppends -BaseChangelog (& $readAt 'ChangeLog.md') -BaseIsa (& $readAt 'ISA.md') -Changelog $changelog -Isa $isa -Folded $folded)
+    foreach ($d in $direct) {
+        $short = if ($d.Entry.Length -gt 90) { $d.Entry.Substring(0, 90) + '...' } else { $d.Entry }
+        $problems += "$($d.Where) has a new entry: $short Put it in changes/unreleased/<issue>-<slug>.md instead (changes/README.md), so PRs do not conflict."
     }
 }
 
 if ($problems.Count) {
-    foreach ($p in $problems) { Write-Host $(if ($env:GITHUB_ACTIONS) { "::error title=Change fragments::$p" } else { "FAIL  $p" }) }
+    foreach ($p in $problems) {
+        # File names and entries come from the PR: escaped, so they cannot start a workflow command of their own.
+        $line = $p -replace '%', '%25' -replace "`r", '%0D' -replace "`n", '%0A'
+        Write-Host $(if ($env:GITHUB_ACTIONS) { "::error title=Change fragments::$line" } else { "FAIL  $line" })
+    }
     exit 1
 }
 
@@ -68,8 +70,9 @@ switch ($PSCmdlet.ParameterSetName) {
     }
     'Stamp' {
         $stamped = Set-VhcChangelogStamp -Text $newChangelog -Version $Stamp -Date $Date
-        [IO.File]::WriteAllText($clPath, $stamped)
-        [IO.File]::WriteAllText($isaPath, $newIsa)
+        # Keep each file's own line endings.
+        [IO.File]::WriteAllText($clPath, $(if ($changelog.Contains("`r`n")) { $stamped -replace "`n", "`r`n" } else { $stamped }))
+        [IO.File]::WriteAllText($isaPath, $(if ($isa.Contains("`r`n")) { $newIsa -replace "`n", "`r`n" } else { $newIsa }))
         foreach ($c in $changes) { Remove-Item -LiteralPath (Join-Path $RepoRoot "changes/unreleased/$($c.Name)") }
         Write-Host "Folded $($changes.Count) change(s) and stamped [$Stamp] - $Date. Review the diff, then commit it on dev."
     }

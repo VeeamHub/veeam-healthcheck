@@ -128,9 +128,16 @@ Describe 'folding' {
         $e = Read-VhcChange -Name '2-b.md' -Text "## Criteria`n- [ ] **ISC-9001.1**: b"
         { Merge-VhcIsa -Text $script:RealIsa -Changes @($d, $e) } | Should -Throw '*already in 2-a.md*'
     }
-    It 'refuses to stamp a version twice or an empty release' {
+    It 'keeps every paragraph of an entry together, in the shared file and in the fragment' {
+        $isa = "## Criteria`n`n- [ ] **ISC-1**: old`n`n  second paragraph of old`n`n## Test Strategy`n"
+        $c = Read-VhcChange -Name '9-a.md' -Text "## Criteria`n- [x] **ISC-9.1**: new`n`n  second paragraph of new"
+        $c.Problems | Should -BeNullOrEmpty
+        Merge-VhcIsa -Text $isa -Changes @($c) | Should -BeExactly "## Criteria`n`n- [ ] **ISC-1**: old`n`n  second paragraph of old`n- [x] **ISC-9.1**: new`n`n  second paragraph of new`n`n## Test Strategy`n"
+    }
+    It 'stamps a release with no user-visible change, and refuses a bad date or a repeated version' {
+        Set-VhcChangelogStamp -Text "## [Unreleased]`n`n## [1.0.0] - 2025-01-01`n" -Version '1.1.0' -Date '2026-01-01' | Should -BeExactly "## [Unreleased]`n`n## [1.1.0] - 2026-01-01`n`nNo user-visible changes.`n`n## [1.0.0] - 2025-01-01`n"
+        { Set-VhcChangelogStamp -Text "## [Unreleased]`n" -Version '1.1.0' -Date '2026-99-99' } | Should -Throw '*YYYY-MM-DD*'
         { Set-VhcChangelogStamp -Text "## [Unreleased]`n`n- a`n`n## [1.0.0] - 2025-01-01`n" -Version '1.0.0' -Date '2026-01-01' } | Should -Throw '*already has*'
-        { Set-VhcChangelogStamp -Text "## [Unreleased]`n`n## [1.0.0] - 2025-01-01`n" -Version '1.1.0' -Date '2026-01-01' } | Should -Throw '*no entries*'
     }
 }
 
@@ -142,6 +149,11 @@ Describe 'fragment format' {
         @{ Case = 'a group with no entry'; Name = '1-a.md'; Text = "## Changelog`n### Fixed"; Want = '*has no entry*' }
         @{ Case = 'text outside a section'; Name = '1-a.md'; Text = "hello`n## Changelog`n### Fixed`n- a"; Want = '*before the first*' }
         @{ Case = 'a criterion without an id'; Name = '1-a.md'; Text = "## Criteria`n- [ ] works"; Want = '*expected*ISC-*' }
+        @{ Case = 'a criterion with no text'; Name = '1-a.md'; Text = "## Criteria`n- [x] ISC-900"; Want = '*expected*ISC-*' }
+        @{ Case = 'a strategy row with one cell'; Name = '1-a.md'; Text = "## Test Strategy`n| ISC-900.1 |"; Want = '*expected*threshold*' }
+        @{ Case = 'a decision with no date'; Name = '1-a.md'; Text = "## Decisions`n- no date"; Want = '*expected*YYYY*' }
+        @{ Case = 'an empty section beside a valid one'; Name = '1-a.md'; Text = "## Changelog`n## Decisions`n- **2026-01-01** - a"; Want = "*'## Changelog' has no entry*" }
+        @{ Case = 'a relative link'; Name = '1-a.md'; Text = "## Changelog`n### Fixed`n- see [x](../../README.md)"; Want = '*full https*' }
         @{ Case = 'an empty file'; Name = '1-a.md'; Text = ''; Want = '*nothing to fold*' }
         @{ Case = 'a bad file name'; Name = 'My Change.md'; Text = "## Changelog`n### Fixed`n- a"; Want = '*file name*' }
     ) {
@@ -164,6 +176,42 @@ Describe 'the PR check (-Against)' {
         $r = Invoke-Cli $script:Repo @('-Against', 'HEAD')
         $r.Code | Should -Be 1
         $r.Text | Should -Match 'changes/unreleased'
+    }
+    It 'fails <Case>' -ForEach @(
+        @{ Case = 'an append hidden behind a deleted fragment'; Edit = { param($t) $t -replace '(?m)^### Fixed\n', "### Fixed`n`n- Sneaky new entry`n" }; Drop = $true }
+        @{ Case = 'an append written with another list marker'; Edit = { param($t) ([regex]'(?m)^### Fixed\n').Replace($t, "### Fixed`n`n* Sneaky new entry`n", 1) }; Drop = $false }
+        @{ Case = 'an append that also removes an unrelated entry'; Edit = { param($t) ([regex]'(?m)^- \S.*\n(  \S.*\n)*').Replace($t, "- Sneaky new entry`n", 1) }; Drop = $false }
+    ) {
+        [IO.File]::WriteAllText((Join-Path $script:Repo 'changes/unreleased/901-x.md'), (New-Fragment 901))
+        Invoke-TestGit $script:Repo @('add', '-A') | Out-Null
+        Invoke-TestGit $script:Repo @('commit', '-qm', 'fragment') | Out-Null
+        # Its own [Unreleased], so the case still holds right after a release empties the real one.
+        $base = "## [Unreleased]`n`n### Fixed`n`n- An old entry about proxies`n  and its wrapped line`n- Another old entry`n"
+        [IO.File]::WriteAllText((Join-Path $script:Repo 'ChangeLog.md'), $base)
+        Invoke-TestGit $script:Repo @('commit', '-qam', 'base') | Out-Null
+        [IO.File]::WriteAllText((Join-Path $script:Repo 'ChangeLog.md'), (& $Edit $base))
+        if ($Drop) { Remove-Item (Join-Path $script:Repo 'changes/unreleased/901-x.md') }
+        $r = Invoke-Cli $script:Repo @('-Against', 'HEAD')
+        $r.Code | Should -Be 1 -Because $r.Text
+        $r.Text | Should -Match 'Sneaky'
+    }
+    It 'fails a fragment in a subfolder' {
+        New-Item -ItemType Directory -Path (Join-Path $script:Repo 'changes/unreleased/sub') | Out-Null
+        [IO.File]::WriteAllText((Join-Path $script:Repo 'changes/unreleased/sub/901-x.md'), (New-Fragment 901))
+        (Invoke-Cli $script:Repo).Code | Should -Be 1
+    }
+    It 'keeps CRLF line endings when it stamps' {
+        [IO.File]::WriteAllText((Join-Path $script:Repo 'ChangeLog.md'), ($script:RealChangelog -replace "`n", "`r`n"))
+        [IO.File]::WriteAllText((Join-Path $script:Repo 'changes/unreleased/901-x.md'), (New-Fragment 901))
+        (Invoke-Cli $script:Repo @('-Stamp', '9.9.9')).Code | Should -Be 0
+        [IO.File]::ReadAllText((Join-Path $script:Repo 'ChangeLog.md')) | Should -Not -Match "[^`r]`n"
+    }
+    It 'passes a corrected entry and a note under a criterion' {
+        $isa = ([regex]'(?m)^(- \[ \] \*\*ISC-1\*\*.*)$').Replace($script:RealIsa, "`$1`n  - [ ] explanatory note", 1)
+        $isa = ([regex]'(?m)^- (\*\*2026-05-15\*\* .*)$').Replace($isa, '- $1 Corrected.', 1)
+        [IO.File]::WriteAllText((Join-Path $script:Repo 'ISA.md'), $isa)
+        $r = Invoke-Cli $script:Repo @('-Against', 'HEAD')
+        $r.Code | Should -Be 0 -Because $r.Text
     }
     It 'passes a new fragment, a ticked criterion and a release fold' {
         [IO.File]::WriteAllText((Join-Path $script:Repo 'changes/unreleased/901-x.md'), (New-Fragment 901))

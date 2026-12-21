@@ -33,8 +33,8 @@ concurrency:
 jobs:
   verify:
     name: PR verification report
-    # `edited` also fires for body edits (pasting the verdict into the body would re-run this); only a title change matters.
-    if: github.event.action != 'edited' || github.event.changes.title != null
+    # `edited` also fires for body edits (pasting the verdict into the body would re-run this); only a title or base change matters.
+    if: github.event.action != 'edited' || github.event.changes.title != null || github.event.changes.base != null
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
