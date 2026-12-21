@@ -37,7 +37,7 @@ function Read-VhcChange {
         if ($line -match '^\s*$') { $blank = $true; continue }
         $gap = if ($blank) { @('') } else { @() }   # a blank line inside an entry separates its paragraphs
         $blank = $false
-        if ($line -match '\]\((?!https?://|#|mailto:)[^)]*\)') { $change.Problems += "line ${n}: use a full https:// link; a relative one breaks when the entry moves to another file" }
+        if (($line -replace '`[^`]*`') -match '\]\((?!https?://|mailto:)[^)]*\)') { $change.Problems += "line ${n}: use a full https:// link; a relative one breaks when the entry moves to another file" }
         if ($line -match '^## (.+?)\s*$') {
             $section = $Matches[1]; $group = $null; $open = $false
             $empty[$section] = $true
@@ -114,8 +114,8 @@ function Assert-VhcNothingLost {
     $i = 0
     foreach ($l in $After) { if ($i -lt $Before.Count -and $l -ceq $Before[$i]) { $i++ } }
     if ($i -lt $Before.Count) { throw "${What}: the fold lost or moved a line: $($Before[$i])" }
-    $have = [System.Collections.Generic.HashSet[string]]::new([string[]]$After, [StringComparer]::Ordinal)
-    foreach ($l in $Added) { if (-not $have.Contains($l)) { throw "${What}: the fold lost a line: $l" } }
+    $left = [System.Collections.Generic.List[string]]::new([string[]]$After)   # one copy used up per line, so a lost duplicate shows
+    foreach ($l in @($Before) + @($Added)) { if ($l.Trim() -and -not $left.Remove($l)) { throw "${What}: the fold lost a line: $l" } }
 }
 
 function Merge-VhcChangelog {
@@ -208,13 +208,12 @@ function Get-VhcEntries {
 }
 
 function Get-VhcOverlap {
-    # Share of words two entries have in common: a corrected entry keeps most of its words.
+    # Share of entry B's words that entry A also has: a corrected entry keeps at least half its words.
     param([string]$A, [string]$B)
-    $x = [System.Collections.Generic.HashSet[string]]::new([string[]]($A.ToLowerInvariant() -split ' '))
-    $y = [System.Collections.Generic.HashSet[string]]::new([string[]]($B.ToLowerInvariant() -split ' '))
-    $union = [System.Collections.Generic.HashSet[string]]::new($x); $union.UnionWith($y)
+    $x = [System.Collections.Generic.HashSet[string]]::new([string[]](($A -replace '^[-*+|]\s+').ToLowerInvariant() -split ' '))
+    $y = [System.Collections.Generic.HashSet[string]]::new([string[]](($B -replace '^[-*+|]\s+').ToLowerInvariant() -split ' '))
     $x.IntersectWith($y)
-    $x.Count / [Math]::Max(1, $union.Count)
+    $x.Count / [Math]::Max(1, $y.Count)
 }
 
 function Get-VhcDirectAppends {
@@ -224,15 +223,19 @@ function Get-VhcDirectAppends {
         [AllowNull()][AllowEmptyString()][string]$Changelog, [AllowNull()][AllowEmptyString()][string]$Isa,
         [AllowEmptyCollection()][string[]]$Folded = @())
     foreach ($spot in @(
-            @{ Name = 'ChangeLog.md [Unreleased]'; Rx = '^## \[Unreleased\]\s*$'; From = '^## Changelog\s*$'; Item = '^[-*+] \S'; Was = $BaseChangelog; Now = $Changelog }
-            @{ Name = 'ISA.md Criteria'; Rx = '^## Criteria\s*$'; From = '^## Criteria\s*$'; Item = '^[-*+] \S'; Was = $BaseIsa; Now = $Isa }
+            @{ Name = 'ChangeLog.md [Unreleased]'; Rx = '^## \[Unreleased\]\s*$'; From = '^## Changelog\s*$'; Item = '^[-*+]\s+\S'; Was = $BaseChangelog; Now = $Changelog }
+            @{ Name = 'ISA.md Criteria'; Rx = '^## Criteria\s*$'; From = '^## Criteria\s*$'; Item = '^[-*+]\s+\S'; Was = $BaseIsa; Now = $Isa }
             @{ Name = 'ISA.md Test Strategy'; Rx = '^## Test Strategy\s*$'; From = '^## Test Strategy\s*$'; Item = '^\|'; Was = $BaseIsa; Now = $Isa }
-            @{ Name = 'ISA.md Decisions'; Rx = '^## Decisions\s*$'; From = '^## Decisions\s*$'; Item = '^[-*+] \S'; Was = $BaseIsa; Now = $Isa })) {
+            @{ Name = 'ISA.md Decisions'; Rx = '^## Decisions\s*$'; From = '^## Decisions\s*$'; Item = '^[-*+]\s+\S'; Was = $BaseIsa; Now = $Isa })) {
         $was = @(Get-VhcEntries $spot.Was $spot.Rx $spot.Item)
         $now = @(Get-VhcEntries $spot.Now $spot.Rx $spot.Item)
-        $ok = [System.Collections.Generic.HashSet[string]]::new([string[]]@($was + @($Folded | ForEach-Object { Get-VhcEntries $_ $spot.From $spot.Item })), [StringComparer]::Ordinal)
-        $gone = [System.Collections.Generic.List[string]]::new([string[]]@($was | Where-Object { $now -cnotcontains $_ }))
-        foreach ($entry in ($now | Where-Object { -not $ok.Contains($_) })) {
+        $fold = @($Folded | ForEach-Object { Get-VhcEntries $_ $spot.From $spot.Item })
+        # Each old or folded entry accounts for one entry now, so a second copy counts as new.
+        $gone = [System.Collections.Generic.List[string]]::new([string[]]$was)
+        $new = @($now | Where-Object { -not $gone.Remove($_) })
+        $owed = [System.Collections.Generic.List[string]]::new([string[]]$fold)
+        $new = @($new | Where-Object { -not $owed.Remove($_) })
+        foreach ($entry in $new) {
             # A correction replaces one entry that left: the same criterion id, or mostly the same words.
             $id = Get-VhcCriterionId $entry
             $match = $gone | Where-Object { if ($id) { (Get-VhcCriterionId $_) -ceq $id } else { (Get-VhcOverlap $_ $entry) -ge 0.5 } } | Select-Object -First 1

@@ -45,6 +45,12 @@ if ($Against) {
     # A release fold moves entries out of the fragments it deletes, so only their own text may arrive this way.
     $folded = @(git -C $RepoRoot -c core.quotePath=false diff --no-renames --name-only --diff-filter=D $Against -- changes/unreleased | ForEach-Object { & $readAt $_ })
     $direct = @(Get-VhcDirectAppends -BaseChangelog (& $readAt 'ChangeLog.md') -BaseIsa (& $readAt 'ISA.md') -Changelog $changelog -Isa $isa -Folded $folded)
+    # A fold moves everything or nothing: once one line of a deleted fragment arrived, a line that did not is lost.
+    $before = "$(& $readAt 'ChangeLog.md')`n$(& $readAt 'ISA.md')" -split "`n"
+    $after = "$changelog`n$isa" -split "`r?`n"
+    $moved = @($folded | ForEach-Object { $_ -split "`r?`n" } | Where-Object { $_.Trim() -and $_ -notmatch '^##' -and $before -cnotcontains $_ })
+    $lost = @($moved | Where-Object { $after -cnotcontains $_ })
+    if ($lost.Count -and $lost.Count -lt $moved.Count) { $lost | ForEach-Object { $problems += "a deleted fragment's line is in neither ChangeLog.md nor ISA.md: $_" } }
     foreach ($d in $direct) {
         $short = if ($d.Entry.Length -gt 90) { $d.Entry.Substring(0, 90) + '...' } else { $d.Entry }
         $problems += "$($d.Where) has a new entry: $short Put it in changes/unreleased/<issue>-<slug>.md instead (changes/README.md), so PRs do not conflict."

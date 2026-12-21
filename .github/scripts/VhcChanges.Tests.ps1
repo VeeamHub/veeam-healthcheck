@@ -134,6 +134,14 @@ Describe 'folding' {
         $c.Problems | Should -BeNullOrEmpty
         Merge-VhcIsa -Text $isa -Changes @($c) | Should -BeExactly "## Criteria`n`n- [ ] **ISC-1**: old`n`n  second paragraph of old`n- [x] **ISC-9.1**: new`n`n  second paragraph of new`n`n## Test Strategy`n"
     }
+    It 'notices a lost duplicate, and reads code in backticks as text' {
+        InModuleScope VhcChanges {
+            { Assert-VhcNothingLost -Before @('A') -Added @('B', 'B') -After @('A', 'B') -What 'x' } | Should -Throw '*lost a line*'
+            { Assert-VhcNothingLost -Before @('A') -Added @('A') -After @('A') -What 'x' } | Should -Throw '*lost a line*'
+        }
+        (Read-VhcChange -Name '9-a.md' -Text "## Changelog`n### Fixed`n- Explain ``array[i](value)``").Problems | Should -BeNullOrEmpty
+        (Read-VhcChange -Name '9-a.md' -Text "## Changelog`n### Fixed`n- see [x](#criteria)").Problems | Should -Not -BeNullOrEmpty
+    }
     It 'stamps a release with no user-visible change, and refuses a bad date or a repeated version' {
         Set-VhcChangelogStamp -Text "## [Unreleased]`n`n## [1.0.0] - 2025-01-01`n" -Version '1.1.0' -Date '2026-01-01' | Should -BeExactly "## [Unreleased]`n`n## [1.1.0] - 2026-01-01`n`nNo user-visible changes.`n`n## [1.0.0] - 2025-01-01`n"
         { Set-VhcChangelogStamp -Text "## [Unreleased]`n" -Version '1.1.0' -Date '2026-99-99' } | Should -Throw '*YYYY-MM-DD*'
@@ -180,6 +188,7 @@ Describe 'the PR check (-Against)' {
     It 'fails <Case>' -ForEach @(
         @{ Case = 'an append hidden behind a deleted fragment'; Edit = { param($t) $t -replace '(?m)^### Fixed\n', "### Fixed`n`n- Sneaky new entry`n" }; Drop = $true }
         @{ Case = 'an append written with another list marker'; Edit = { param($t) ([regex]'(?m)^### Fixed\n').Replace($t, "### Fixed`n`n* Sneaky new entry`n", 1) }; Drop = $false }
+        @{ Case = 'a bullet with extra space after its marker'; Edit = { param($t) ([regex]'(?m)^### Fixed\n').Replace($t, "### Fixed`n`n-  Sneaky new entry`n", 1) }; Drop = $false }
         @{ Case = 'an append that also removes an unrelated entry'; Edit = { param($t) ([regex]'(?m)^- \S.*\n(  \S.*\n)*').Replace($t, "- Sneaky new entry`n", 1) }; Drop = $false }
     ) {
         [IO.File]::WriteAllText((Join-Path $script:Repo 'changes/unreleased/901-x.md'), (New-Fragment 901))
@@ -194,6 +203,21 @@ Describe 'the PR check (-Against)' {
         $r = Invoke-Cli $script:Repo @('-Against', 'HEAD')
         $r.Code | Should -Be 1 -Because $r.Text
         $r.Text | Should -Match 'Sneaky'
+    }
+    It 'fails a second copy of an entry that is already there' {
+        $base = "## [Unreleased]`n`n### Fixed`n`n- Another old entry`n"
+        @(InModuleScope VhcChanges -Parameters @{ b = $base } { param($b) Get-VhcDirectAppends -BaseChangelog $b -BaseIsa '' -Changelog ($b + "- Another old entry`n") -Isa '' }).Count | Should -Be 1
+        @(Get-VhcDirectAppends -BaseChangelog "## [Unreleased]`n- Restore backup jobs quickly" -BaseIsa '' -Changelog "## [Unreleased]`n- Restore backup sessions reliably" -Isa '').Count | Should -Be 0 -Because 'half its words stayed, so it is a correction'
+    }
+    It 'fails a fold that drops part of a deleted fragment' {
+        [IO.File]::WriteAllText((Join-Path $script:Repo 'changes/unreleased/901-x.md'), (New-Fragment 901))
+        Invoke-TestGit $script:Repo @('add', '-A') | Out-Null
+        Invoke-TestGit $script:Repo @('commit', '-qm', 'fragment') | Out-Null
+        (Invoke-Cli $script:Repo @('-Stamp', '9.9.9')).Code | Should -Be 0
+        [IO.File]::WriteAllText((Join-Path $script:Repo 'ISA.md'), $script:RealIsa)
+        $r = Invoke-Cli $script:Repo @('-Against', 'HEAD')
+        $r.Code | Should -Be 1 -Because $r.Text
+        $r.Text | Should -Match 'neither ChangeLog.md nor ISA.md'
     }
     It 'fails a fragment in a subfolder' {
         New-Item -ItemType Directory -Path (Join-Path $script:Repo 'changes/unreleased/sub') | Out-Null
