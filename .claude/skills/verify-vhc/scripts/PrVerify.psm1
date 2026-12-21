@@ -822,9 +822,11 @@ function Get-Hygiene {
     if ($product.Count -eq 0) { $out += New-Hygiene 'changelog' 'pass' 'no product code changed; no ChangeLog entry needed' }
     elseif (-not $userVisibleType) { $out += New-Hygiene 'changelog' 'pass' "product files changed but every commit type is exempt ($($typeNames -join ', '))" }
     else {
+        $fragments = @($Files | Where-Object { $_.status -ne 'removed' -and $_.filename -match '^changes/unreleased/[^/]+\.md$' -and (Get-FileAtRef -Path $_.filename -Ref $HeadSha) -match '(?m)^## Changelog\s*$' })
         $added = Get-ChangelogUnreleasedAdditions -Head (Get-FileAtRef -Path 'ChangeLog.md' -Ref $HeadSha) -Base (Get-FileAtRef -Path 'ChangeLog.md' -Ref $BaseSha)
-        if ($added.Count -gt 0) { $out += New-Hygiene 'changelog' 'pass' "$($added.Count) line(s) added under [Unreleased]" }
-        else { $out += New-Hygiene 'changelog' 'warn' "user-visible product code changed ($($product.Count) file(s), type $($typeNames -join '/')) but no line was added under ## [Unreleased] in ChangeLog.md (repo CLAUDE.md, Changelog)." }
+        if ($fragments.Count -gt 0) { $out += New-Hygiene 'changelog' 'pass' "changelog entry in $($fragments.filename -join ', ')" }
+        elseif ($added.Count -gt 0) { $out += New-Hygiene 'changelog' 'pass' "$($added.Count) line(s) added under [Unreleased]" }
+        else { $out += New-Hygiene 'changelog' 'warn' "user-visible product code changed ($($product.Count) file(s), type $($typeNames -join '/')) but no changelog entry was added in changes/unreleased/ (changes/README.md)." }
     }
     $gen = @($names | Where-Object { Test-GlobMatch -Path $_ -Globs @($hyg.generatedFiles) })
     if ($gen.Count) { $out += New-Hygiene 'generated-file' 'warn' "hand-edited generated file(s): $($gen -join ', '). CI regenerates them; edit ChangeLog.md only." }

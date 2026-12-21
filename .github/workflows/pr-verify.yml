@@ -49,6 +49,15 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2   # the merge commit and its parents; HEAD^1 is the base the change-fragment check compares with
+
+      # Blocking, unlike the report below: entries go in changes/unreleased/, not at the shared ends of
+      # ChangeLog.md and ISA.md, where any two open PRs conflict. Not for master: a release PR carries the fold.
+      - name: Check change fragments
+        if: github.base_ref == 'dev'
+        shell: pwsh
+        run: ./.github/scripts/Invoke-VhcChanges.ps1 -Against 'HEAD^1'
 
       - name: Verify PR
         id: verify
