@@ -643,12 +643,6 @@ function Get-VhcJob {
                                 $StaleByObjectId[$ObjIdKey].Add($RestorePoint)
                             }
                         }
-                        # Cast back to a plain array, not the List[object] itself:
-                        # List[T] defines its own native ForEach(Action<T>)
-                        # method, which silently shadows the PowerShell
-                        # array-intrinsic .ForEach{} the main loop below uses
-                        # to sum OnDiskGB - confirmed empirically to no-op
-                        # (0 iterations, no error) rather than throw.
                         $RestorePoints = @($ActiveRestorePoints)
 
                         # $Job.Id.ToString() unguarded would throw on a null
@@ -673,7 +667,7 @@ function Get-VhcJob {
             # Each backup file counts once (#315): a job without per-machine
             # backup files stores many VMs in one file, and every VM's restore
             # point returns that same storage.
-            $StorageSize   = Measure-VhciDistinctStorageSize -RestorePoints $RestorePoints
+            $StorageSize   = Measure-VhciDistinctStorageSize -RestorePoints $RestorePoints -JobName $Job.Name
             $TotalOnDiskGB = $StorageSize.TotalBytes / 1GB
             $StorageNote   = "$($StorageSize.PointCount) restore points in $($StorageSize.FileCount) backup files"
             foreach ($StorageKey in $StorageSize.Keys) {
