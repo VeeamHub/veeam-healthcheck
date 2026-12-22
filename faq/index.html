@@ -1,0 +1,1492 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="Generate comprehensive configuration reports for your Veeam environment in minutes.">
+      
+      
+      
+        <link rel="canonical" href="https://veeamhub.github.io/veeam-healthcheck/faq/">
+      
+      
+        <link rel="prev" href="../getting-started/">
+      
+      
+        <link rel="next" href="../features/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../images/health-check-icon.png">
+      <meta name="generator" content="mkdocs-1.6.0, mkdocs-material-9.7.7">
+    
+    
+      
+        <title>FAQ - Veeam Health Check</title>
+      
+    
+    
+      <link rel="stylesheet" href="../assets/stylesheets/main.ec1eaa64.min.css">
+      
+        
+        <link rel="stylesheet" href="../assets/stylesheets/palette.ab4e12ef.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="green" data-md-color-accent="light-green">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#faq" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href=".." title="Veeam Health Check" class="md-header__button md-logo" aria-label="Veeam Health Check" data-md-component="logo">
+      
+  <img src="../images/health-check-icon.png" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Veeam Health Check
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              FAQ
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="default" data-md-color-primary="green" data-md-color-accent="light-green"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a4 4 0 0 0-4 4 4 4 0 0 0 4 4 4 4 0 0 0 4-4 4 4 0 0 0-4-4m0 10a6 6 0 0 1-6-6 6 6 0 0 1 6-6 6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="" data-md-color-scheme="slate" data-md-color-primary="green" data-md-color-accent="light-green"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 18c-.89 0-1.74-.2-2.5-.55C11.56 16.5 13 14.42 13 12s-1.44-4.5-3.5-5.45C10.26 6.2 11.11 6 12 6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-9.31V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+        <div class="md-search__suggest" data-md-component="search-suggest"></div>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/VeeamHub/veeam-healthcheck" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    VeeamHub/veeam-healthcheck
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href=".." class="md-tabs__link">
+        
+  
+  
+    
+  
+  Home
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../getting-started/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Getting Started
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    <li class="md-tabs__item md-tabs__item--active">
+      <a href="./" class="md-tabs__link">
+        
+  
+  
+    
+  
+  FAQ
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../features/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Features
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../changelog/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Changelog
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../timeline/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Feature Timeline
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../architecture/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Architecture
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../contributing/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  Contributing
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href=".." title="Veeam Health Check" class="md-nav__button md-logo" aria-label="Veeam Health Check" data-md-component="logo">
+      
+  <img src="../images/health-check-icon.png" alt="logo">
+
+    </a>
+    Veeam Health Check
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/VeeamHub/veeam-healthcheck" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    VeeamHub/veeam-healthcheck
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href=".." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting Started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FAQ
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FAQ
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#should-i-run-health-check-on-the-backup-server-or-on-a-console-machine" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Should I run Health Check on the backup server or on a console machine?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#powershell-module-requires-update-to-match-server-version" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        PowerShell module requires update to match server version
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#why-does-the-run-hang-or-never-finish" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why does the run hang or never finish?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#why-do-the-report-numbers-look-wrong" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why do the report numbers look wrong?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#which-powershell-version-do-i-need" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which PowerShell version do I need?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#can-i-run-health-check-against-a-remote-or-linux-vsa-backup-server" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Can I run Health Check against a remote or Linux (VSA) backup server?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#why-do-i-see-sql-login-errors-and-what-database-permissions-are-needed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why do I see SQL login errors, and what database permissions are needed?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#why-is-the-vb365-report-blank-or-incomplete" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why is the VB365 report blank or incomplete?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#why-is-there-no-pdf-or-powerpoint-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why is there no PDF or PowerPoint file?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-do-i-anonymize-a-report-before-sharing-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How do I anonymize a report before sharing it?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#where-do-the-report-logs-and-csv-files-go" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Where do the report, logs and CSV files go?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#why-does-health-check-fail-with-an-mfa-enabled-account" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why does Health Check fail with an MFA-enabled account?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#why-are-my-hardened-repositories-not-shown-as-immutable" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why are my hardened repositories not shown as immutable?
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../features/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Features
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../changelog/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Changelog
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../timeline/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Feature Timeline
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../architecture/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Architecture
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../contributing/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Contributing
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#should-i-run-health-check-on-the-backup-server-or-on-a-console-machine" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Should I run Health Check on the backup server or on a console machine?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#powershell-module-requires-update-to-match-server-version" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        PowerShell module requires update to match server version
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#why-does-the-run-hang-or-never-finish" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why does the run hang or never finish?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#why-do-the-report-numbers-look-wrong" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why do the report numbers look wrong?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#which-powershell-version-do-i-need" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Which PowerShell version do I need?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#can-i-run-health-check-against-a-remote-or-linux-vsa-backup-server" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Can I run Health Check against a remote or Linux (VSA) backup server?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#why-do-i-see-sql-login-errors-and-what-database-permissions-are-needed" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why do I see SQL login errors, and what database permissions are needed?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#why-is-the-vb365-report-blank-or-incomplete" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why is the VB365 report blank or incomplete?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#why-is-there-no-pdf-or-powerpoint-file" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why is there no PDF or PowerPoint file?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#how-do-i-anonymize-a-report-before-sharing-it" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        How do I anonymize a report before sharing it?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#where-do-the-report-logs-and-csv-files-go" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Where do the report, logs and CSV files go?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#why-does-health-check-fail-with-an-mfa-enabled-account" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why does Health Check fail with an MFA-enabled account?
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#why-are-my-hardened-repositories-not-shown-as-immutable" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Why are my hardened repositories not shown as immutable?
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/VeeamHub/veeam-healthcheck/edit/dev/docs/faq.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="faq">FAQ<a class="headerlink" href="#faq" title="Permanent link">&para;</a></h1>
+<p>Answers to errors and questions that come up when running Veeam Health Check. For setup problems, start with <a href="../getting-started/#troubleshooting">Troubleshooting</a>.</p>
+<h2 id="should-i-run-health-check-on-the-backup-server-or-on-a-console-machine">Should I run Health Check on the backup server or on a console machine?<a class="headerlink" href="#should-i-run-health-check-on-the-backup-server-or-on-a-console-machine" title="Permanent link">&para;</a></h2>
+<p>Either works, for both Veeam Backup &amp; Replication (VBR) and Veeam Backup for Microsoft 365 (VB365).</p>
+<table>
+<thead>
+<tr>
+<th>Where you run it</th>
+<th>What it needs</th>
+<th>How to start it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The VBR or VB365 server itself</td>
+<td>Nothing extra; the Console and its PowerShell module are already there</td>
+<td><code>VeeamHealthCheck.exe /run</code>, or the GUI. The product is found from its running service</td>
+</tr>
+<tr>
+<td>A Windows machine with only the Console installed</td>
+<td>The VBR Console or VB365 Console at the server's exact build, and an account without MFA</td>
+<td><code>VeeamHealthCheck.exe /run /host=&lt;server&gt; /vbr</code> (or <code>/vb365</code>). You are prompted for credentials</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Why the Console matters</strong></p>
+<p>Health Check collects through Veeam's PowerShell module (<code>Veeam.Backup.PowerShell</code> for VBR, <code>Veeam.Archiver.PowerShell</code> for VB365), always loaded from the machine it runs on. The module comes with the Console, so a machine without one cannot collect.</p>
+<p><strong>Which to choose</strong></p>
+<ul>
+<li>The backup server gives the fullest report: a console-machine run skips the steps that read the server's own disk (see <a href="#can-i-run-health-check-against-a-remote-or-linux-vsa-backup-server">remote runs</a>).</li>
+<li>A console machine is the only option for a Linux-based Veeam Software Appliance, and avoids logging in to the server.</li>
+<li>On a console machine, auto-detect finds no running Veeam service, so pass <code>/host=</code> and <code>/vbr</code> or <code>/vb365</code>.</li>
+</ul>
+<h2 id="powershell-module-requires-update-to-match-server-version">PowerShell module requires update to match server version<a class="headerlink" href="#powershell-module-requires-update-to-match-server-version" title="Permanent link">&para;</a></h2>
+<p><strong>Symptom</strong></p>
+<p>The run stops during collection with:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>Write-Error: Cannot connect to backup server because local PowerShell module requires update to match server version.
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>ERROR  Script execution has failed. Exiting program. See log for details:
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>       C:\temp\vHC\Original\Log\Job.HealthCheck_&lt;timestamp&gt;.log
+</code></pre></div>
+<p><strong>Cause</strong></p>
+<p>This message comes from Veeam's <code>Connect-VBRServer</code> cmdlet, not from Health Check. Health Check always loads the <code>Veeam.Backup.PowerShell</code> module from the machine it runs on, and that module ships with the Veeam Backup &amp; Replication Console. When the console on that machine is an older build than the backup server, the module refuses to connect.</p>
+<p>This happens with remote runs too: <code>/remote /host=&lt;server&gt;</code> only changes which server Health Check connects to, not which module it loads. A common trigger is a backup server patched to a newer cumulative patch while the console on the jump box was not.</p>
+<p><strong>Fix</strong></p>
+<p>Do one of these, then run Health Check again:</p>
+<ol>
+<li>Upgrade the Veeam Backup &amp; Replication Console on the machine running Health Check to the server's exact build, patches and hotfixes included.</li>
+<li>Run Health Check on the backup server itself.</li>
+</ol>
+<p><strong>Check the versions</strong></p>
+<p>On the machine running Health Check:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nb">Get-Module</span> <span class="n">Veeam</span><span class="p">.</span><span class="n">Backup</span><span class="p">.</span><span class="n">PowerShell</span> <span class="n">-ListAvailable</span> <span class="p">|</span> <span class="nb">Select-Object</span> <span class="n">Version</span>
+</code></pre></div>
+<p>Compare it with the server build shown in the console under <strong>Help &gt; About</strong> while connected to the backup server. The two must match.</p>
+<h2 id="why-does-the-run-hang-or-never-finish">Why does the run hang or never finish?<a class="headerlink" href="#why-does-the-run-hang-or-never-finish" title="Permanent link">&para;</a></h2>
+<p><strong>Symptom</strong></p>
+<p>The progress bar or console stops moving, no report appears, or the run ends with a timeout error.</p>
+<p><strong>Cause</strong></p>
+<p>Open the newest <code>Job.HealthCheck_&lt;timestamp&gt;_.log</code> and <code>CollectorVeeamConfigScript.log</code> in <code>C:\temp\vHC\Original\Log</code> (or <code>&lt;outdir&gt;\Original\Log</code>), find the last line, and match it:</p>
+<table>
+<thead>
+<tr>
+<th>What you see</th>
+<th>Cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Last line is <code>Running local MFA check ... Connect-VBRServer -Server localhost</code> on VBR v13</td>
+<td>The VBR server certificate was never accepted, so <code>Connect-VBRServer</code> waits for an answer nobody can give</td>
+<td>Upgrade to 3.1.0 or later. It passes <code>-ForceAcceptTlsCertificate</code> (v13 only) and gives up after 90 seconds with a clear error. On an older build, run the two commands below once and accept the certificate</td>
+</tr>
+<tr>
+<td><code>Script execution timeout after 5 minutes</code></td>
+<td>Some builds before 3.0.1.110 (reported on 3.0.1.103) killed the collection script after 5 minutes</td>
+<td>Upgrade to 3.0.1.110 or later. The limit is now a fixed 7 days</td>
+</tr>
+<tr>
+<td>Last line is <code>Fetching all backup sessions for the last 7 days...</code> or a NAS session step, PowerShell uses several GB of memory, and the backup server has a large session history</td>
+<td>Builds before 3.0.1.101 loaded the whole session table from the database, once per NAS job. One report took 9 hours 40 minutes for 42,409 sessions</td>
+<td>Upgrade to 3.0.1.101 or later</td>
+</tr>
+<tr>
+<td>Collection finished (<code>CollectionManifest.csv</code> exists) but the run stops with no report</td>
+<td>A non-zero PowerShell exit code was treated as fatal, for example when the environment has orphaned standalone agent backups</td>
+<td>Upgrade to 3.1.0 or later. A completed collection is kept</td>
+</tr>
+<tr>
+<td><code>/remote /host=&lt;server&gt;</code> exits at once with code 0 and no report</td>
+<td>No <code>/run</code> was given, so nothing was selected to run</td>
+<td>Upgrade to 3.1.0 or later, where these flags imply <code>/run</code>. On an older build, add <code>/run</code></td>
+</tr>
+<tr>
+<td>Stuck after the HTML report was written, with <code>/pdf</code> on a machine that has both VBR and VB365</td>
+<td>PDF conversion deadlocked</td>
+<td>Upgrade to 3.0.1.118 or later. The GUI also disables the PDF option on such a machine</td>
+</tr>
+<tr>
+<td>A second PDF export in one GUI session waits 5 minutes</td>
+<td>The PDF engine can only be started once per process</td>
+<td>Fixed on the <code>dev</code> branch after 3.1.0; it ships in the next release</td>
+</tr>
+<tr>
+<td>The console title starts with <code>Select</code></td>
+<td>Clicking inside the console window pauses the program</td>
+<td>Press Enter in the console</td>
+</tr>
+</tbody>
+</table>
+<p>For the certificate case, run this in PowerShell 7 on the machine, then accept the certificate when asked:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nb">Import-Module</span> <span class="n">Veeam</span><span class="p">.</span><span class="n">Backup</span><span class="p">.</span><span class="n">PowerShell</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="nb">Connect-VBRServer</span> <span class="n">-Server</span> <span class="n">localhost</span>
+</code></pre></div>
+<p><strong>Slow, not stuck</strong></p>
+<ul>
+<li>On VBR v13 the security compliance scan can take 4 to 6 minutes. Collection waits up to 600 seconds for it, and <code>CollectorVeeamConfigScript.log</code> gets a <code>[SecurityCompliance] Scan in progress...</code> line every 15 seconds while it waits.</li>
+<li><strong>Rescan Hosts</strong> in the GUI adds several minutes (<a href="../getting-started/#gui-options">Getting Started</a>).</li>
+</ul>
+<p>If none of these match, open an issue at <a href="https://github.com/VeeamHub/veeam-healthcheck/issues">https://github.com/VeeamHub/veeam-healthcheck/issues</a> with the Health Check version, the VBR version and the last 20 lines of the log.</p>
+<h2 id="why-do-the-report-numbers-look-wrong">Why do the report numbers look wrong?<a class="headerlink" href="#why-do-the-report-numbers-look-wrong" title="Permanent link">&para;</a></h2>
+<p><strong>Symptom</strong></p>
+<p>Job success rate above 100%, Protected Workloads at 0 or far below the real count, license used not matching protected workloads, job on-disk size 0, or sizes many times too large.</p>
+<p><strong>Cause and fix</strong></p>
+<table>
+<thead>
+<tr>
+<th>What you see</th>
+<th>Cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Success rate above 100% (for example 318 sessions, 18 failed, 60 retries gave 113%)</td>
+<td>Retries were added to the successful sessions</td>
+<td>Upgrade to 3.0.1.142 or later</td>
+</tr>
+<tr>
+<td>Protected Workloads shows 0, or a handful of VMware VMs out of thousands</td>
+<td>The protected lookup over-matched or under-matched VMs on large or multi-vCenter inventories</td>
+<td>Upgrade to 3.0.1.193 or later</td>
+</tr>
+<tr>
+<td>On-disk size is 0 for every job except NAS</td>
+<td>Only NAS jobs had their on-disk size filled in</td>
+<td>Upgrade to 3.0.1.131 or later</td>
+</tr>
+<tr>
+<td>Source Size never changes</td>
+<td>It was read from a cached value in VBR. It is now the sum of the newest restore point of each object</td>
+<td>Upgrade to 3.0.1.89 or later</td>
+</tr>
+<tr>
+<td>Job Session Summary shows 0 sessions for every job on a machine with a day-first date format such as en-GB or en-AU</td>
+<td>Session dates were read in the wrong order</td>
+<td>Upgrade to 3.1.0 or later</td>
+</tr>
+<tr>
+<td>Sizes and durations come out many times too large, or as 0, when the data was collected on a machine that writes a decimal comma (German, French), including with <code>/import</code> on another machine</td>
+<td>The CSV numbers were read with the wrong decimal separator</td>
+<td>Fixed on the <code>dev</code> branch after 3.1.0; it ships in the next release</td>
+</tr>
+</tbody>
+</table>
+<p><strong>License used and Protected Workloads do not match</strong></p>
+<p>This is not a counting bug. The two numbers come from different places:</p>
+<ul>
+<li>The License Summary shows what <code>Get-VBRInstalledLicense</code> returns, unchanged (<code>Get-VhcLicense.ps1</code>).</li>
+<li>Protected Workloads is Health Check's own count. For VMware and Hyper-V it compares the live inventory with the names on the newest restore points, and it also covers physical machines, NAS and Entra. "Vi" means VMware only.</li>
+</ul>
+<p>The Protected Workloads count is meant to show unprotected workloads, not license use. After 3.2.0 (on the <code>dev</code> branch, ships in the next release) the section also shows which workload types and platforms use the license, and counts protected workloads on other platforms such as Nutanix AHV and cloud VMs. See <a href="https://github.com/VeeamHub/veeam-healthcheck/issues/183">https://github.com/VeeamHub/veeam-healthcheck/issues/183</a>.</p>
+<h2 id="which-powershell-version-do-i-need">Which PowerShell version do I need?<a class="headerlink" href="#which-powershell-version-do-i-need" title="Permanent link">&para;</a></h2>
+<p><strong>Symptom</strong></p>
+<p>The run stops with a message about PowerShell, exits with code 8 under <code>/silent</code>, or the log shows:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>Import-Module: The version of PowerShell on this computer is '7.4.6'. The module '...\Veeam.Backup.PowerShell.psd1' requires a minimum PowerShell version of '7.6' to run.
+</code></pre></div>
+<p><strong>Cause</strong></p>
+<p>Health Check picks the PowerShell from the Veeam Backup &amp; Replication Console installed on the machine it runs on, even for <code>/remote</code> runs:</p>
+<table>
+<thead>
+<tr>
+<th>Console version on this machine</th>
+<th>PowerShell used</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>VBR v12.3</td>
+<td>Windows PowerShell 5.1</td>
+</tr>
+<tr>
+<td>VBR v13</td>
+<td>PowerShell 7 (<code>pwsh.exe</code>), at least the version the local <code>Veeam.Backup.PowerShell</code> module asks for. VBR 13.1 raised it to 7.6</td>
+</tr>
+</tbody>
+</table>
+<p>From 3.1.0 the run checks this before collecting and stops with the required and installed versions, for example <code>requires PowerShell 7.6 or higher, but this computer has PowerShell 7.4.6 installed</code>. Builds before 3.1.0 did not compare the versions, so an older 7.x failed later inside <code>TestMfa.ps1</code> with the error above. Builds before 3.1.0 could also pick PowerShell 5.1 for a remote VBR v13 target when no local VBR service was running.</p>
+<p><strong>Fix</strong></p>
+<p>Install the current PowerShell 7 from <a href="https://aka.ms/powershell-release?tag=stable">https://aka.ms/powershell-release?tag=stable</a>, then run Health Check again.</p>
+<p><strong>Check the versions</strong></p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="n">pwsh</span> <span class="n">-NoProfile</span> <span class="n">-Command</span> <span class="s1">'$PSVersionTable.PSVersion'</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="p">(</span><span class="nb">Import-PowerShellDataFile</span> <span class="s1">'C:\Program Files\Veeam\Backup and Replication\Console\Veeam.Backup.PowerShell\Veeam.Backup.PowerShell.psd1'</span><span class="p">).</span><span class="n">PowerShellVersion</span>
+</code></pre></div>
+<p>The first number must be at least the second. Change the path if the Console is installed elsewhere.</p>
+<p><strong>Known issue</strong></p>
+<p>On a remote run with no <code>/vbr</code> or <code>/vb365</code> flag and no local Veeam product, a missing or too old PowerShell 7 shows <code>Unable to connect to &lt;host&gt; as either VBR or VB365</code>, which points at the wrong place. Install or upgrade PowerShell 7 and add <code>/vbr</code> (or <code>/vb365</code>) so the PowerShell check runs and names the real problem. Tracked at <a href="https://github.com/VeeamHub/veeam-healthcheck/issues/236">https://github.com/VeeamHub/veeam-healthcheck/issues/236</a>.</p>
+<h2 id="can-i-run-health-check-against-a-remote-or-linux-vsa-backup-server">Can I run Health Check against a remote or Linux (VSA) backup server?<a class="headerlink" href="#can-i-run-health-check-against-a-remote-or-linux-vsa-backup-server" title="Permanent link">&para;</a></h2>
+<p><strong>Symptom</strong></p>
+<p>You want to collect from a backup server without logging in to it, or the backup server is a Linux-based Veeam Software Appliance, where Health Check cannot be installed.</p>
+<p><strong>Cause</strong></p>
+<p>Health Check runs on Windows only. It always starts PowerShell and the <code>Veeam.Backup.PowerShell</code> module on the machine it runs on, and <code>/host=</code> only changes which server the module connects to.</p>
+<p><strong>Fix</strong></p>
+<p>On a Windows machine with the VBR Console installed:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="n">VeeamHealthCheck</span><span class="p">.</span><span class="n">exe</span> <span class="p">/</span><span class="n">run</span> <span class="p">/</span><span class="n">host</span><span class="p">=&lt;</span><span class="n">server</span><span class="p">&gt;</span> <span class="p">/</span><span class="n">vbr</span>
+</code></pre></div>
+<ul>
+<li>Use <code>/vb365</code> for a VB365 server, or both flags for a server that runs both.</li>
+<li>Remote runs need credentials, so you are prompted for them. Use an account without MFA (see <a href="#why-does-health-check-fail-with-an-mfa-enabled-account">MFA</a>). For unattended runs see <a href="../getting-started/#remote-execution">Remote Execution</a>.</li>
+<li>The Console on this machine must match the server's build (<a href="#powershell-module-requires-update-to-match-server-version">PowerShell module mismatch</a>) and the PowerShell rules above apply (<a href="#which-powershell-version-do-i-need">PowerShell version</a>).</li>
+<li><code>/host=</code> with the name of the machine you are on runs locally with Windows authentication.</li>
+<li>Remote runs skip the steps that read the backup server's own disk: NAS info collection (file shares that have a backup are still listed, from their backups), the VMC log reader, registry and database queries. The Registry Keys table says <code>Registry key collection not supported in remote execution mode</code>.</li>
+</ul>
+<p><strong>Known issue</strong></p>
+<p>With no <code>/vbr</code> or <code>/vb365</code> flag and no Veeam product on the local machine, Health Check probes the local PowerShell modules to guess the product. If that guess is VB365, collection never starts and nothing is logged. Pass <code>/vb365</code> explicitly. Tracked at <a href="https://github.com/VeeamHub/veeam-healthcheck/issues/235">https://github.com/VeeamHub/veeam-healthcheck/issues/235</a>.</p>
+<p>A remote run against a v13 appliance hung in builds before 3.0.0.414.</p>
+<h2 id="why-do-i-see-sql-login-errors-and-what-database-permissions-are-needed">Why do I see SQL login errors, and what database permissions are needed?<a class="headerlink" href="#why-do-i-see-sql-login-errors-and-what-database-permissions-are-needed" title="Permanent link">&para;</a></h2>
+<p><strong>Symptom</strong></p>
+<p>The log has one of these lines:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>Sql Test Connection Failed: &lt;message&gt;
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a>SQL connection pre-flight failed. If subsequent queries log 'Login failed', the user running vHC needs db_datareader on the Veeam config database, or vHC should be run under the VBR service account.
+</code></pre></div>
+<p><strong>Cause</strong></p>
+<p>On a local run against an MS SQL configuration database, Health Check connects to the database with the Windows account that runs it (integrated authentication, 15 second connect timeout) to read the SQL Server edition, version, CPU cores and RAM. The account has no login there, for example on a backup server that is not domain joined and uses a domain SQL server.</p>
+<p>These queries are optional. A failure is logged and the run carries on. PostgreSQL configuration databases skip the step (<code>SQL queries skipped (PostgreSQL backend)</code>), and so do <code>/remote</code> runs, so neither needs a database account.</p>
+<p><strong>Fix</strong></p>
+<p>Do one of these:</p>
+<ol>
+<li>Grant the account that runs Health Check <code>db_datareader</code> on the Veeam configuration database.</li>
+<li>Run Health Check under the VBR service account.</li>
+<li>Ignore the lines. Only the database edition, version, cores and RAM are missing.</li>
+</ol>
+<p>If the report is also missing most of its sections, the SQL error is a side effect. Look in the log for a PowerShell error such as <code>Failed to load license from backup service</code>, and check that you can run VBR commands in the Console's PowerShell window.</p>
+<h2 id="why-is-the-vb365-report-blank-or-incomplete">Why is the VB365 report blank or incomplete?<a class="headerlink" href="#why-is-the-vb365-report-blank-or-incomplete" title="Permanent link">&para;</a></h2>
+<p><strong>Symptom</strong></p>
+<p>The VB365 report has empty sections, or the Job Statistics, Processing Statistics and Job Sessions tables do not expand.</p>
+<p><strong>Cause and fix</strong></p>
+<table>
+<thead>
+<tr>
+<th>What you see</th>
+<th>Cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Job Statistics, Processing Statistics and Job Sessions will not expand</td>
+<td>A bug in how the report rendered those tables</td>
+<td>Upgrade to 3.0.1.193 or later</td>
+</tr>
+<tr>
+<td>Run against a remote VB365 server with no <code>/vb365</code> flag finishes with no VB365 data</td>
+<td>Collection never starts when auto-detection resolves the target as VB365</td>
+<td>Pass <code>/vb365</code>. Known issue: <a href="https://github.com/VeeamHub/veeam-healthcheck/issues/235">https://github.com/VeeamHub/veeam-healthcheck/issues/235</a></td>
+</tr>
+<tr>
+<td>Global configuration, organization, proxies, jobs and job sessions are empty on VB365 v8.1</td>
+<td>No cause found yet</td>
+<td>Known issue: <a href="https://github.com/VeeamHub/veeam-healthcheck/issues/48">https://github.com/VeeamHub/veeam-healthcheck/issues/48</a></td>
+</tr>
+</tbody>
+</table>
+<p>Before 3.1.0 a failed VB365 collection could still report success. The VB365 collector writes its log to <code>CollectorMain.log</code> in <code>&lt;outdir&gt;\Original\VB365</code>; read it for the real error.</p>
+<h2 id="why-is-there-no-pdf-or-powerpoint-file">Why is there no PDF or PowerPoint file?<a class="headerlink" href="#why-is-there-no-pdf-or-powerpoint-file" title="Permanent link">&para;</a></h2>
+<p><strong>Symptom</strong></p>
+<p>Only the HTML (and JSON) report is in the output folder, the <strong>Export PDF</strong> option is greyed out, or the PDF is unreadable.</p>
+<p><strong>Cause and fix</strong></p>
+<table>
+<thead>
+<tr>
+<th>What you see</th>
+<th>Cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>No PDF or PowerPoint, and the run used scrubbing</td>
+<td>PDF and PowerPoint are only made from the original report, never from the scrubbed one. The GUI ticks scrubbing by default and disables <strong>Export PDF</strong>. The CLI warns <code>/pdf is ignored: PDF export is not available for scrubbed reports (/scrub:true)</code></td>
+<td>Untick scrubbing in the GUI, or run with <code>/scrub:false /pdf /pptx</code>. Builds before 3.1.0 skipped the export without saying so</td>
+</tr>
+<tr>
+<td>No PowerPoint from the GUI</td>
+<td>The GUI has no PowerPoint option</td>
+<td>Use the CLI: <code>VeeamHealthCheck.exe /run /pptx</code></td>
+</tr>
+<tr>
+<td><strong>Export PDF</strong> is greyed out and scrubbing is off</td>
+<td>VB365 and VBR are both detected on this machine, and the GUI turns the option off by design</td>
+<td>The CLI <code>/pdf</code> flag is not blocked. PDF hangs on such machines were reported before 3.0.1.118</td>
+</tr>
+<tr>
+<td>The log has <code>Failed to export PDF</code> or <code>Failed to export PowerPoint</code></td>
+<td>The export threw an error. The HTML report is still written</td>
+<td>Read the error lines above it in the log</td>
+</tr>
+<tr>
+<td>PDF tables are cut off, the sidebar overlaps the text, or the header is garbled</td>
+<td>The report's print styles were not applied to the PDF</td>
+<td>Upgrade to 3.1.0 or later</td>
+</tr>
+<tr>
+<td>Run hangs while exporting the PDF</td>
+<td>See <a href="#why-does-the-run-hang-or-never-finish">the run hangs</a></td>
+<td>Upgrade to 3.0.1.118 or later</td>
+</tr>
+</tbody>
+</table>
+<p>PDF and PowerPoint files are written next to the HTML report (<a href="#where-do-the-report-logs-and-csv-files-go">where output goes</a>).</p>
+<h2 id="how-do-i-anonymize-a-report-before-sharing-it">How do I anonymize a report before sharing it?<a class="headerlink" href="#how-do-i-anonymize-a-report-before-sharing-it" title="Permanent link">&para;</a></h2>
+<p><strong>Symptom</strong></p>
+<p>You need to send a report outside your organization without server names, job names, IP addresses and similar details.</p>
+<p><strong>Cause</strong></p>
+<p>A report holds the real names unless scrubbing is on. The GUI ticks <strong>Remove sensitive data types from report</strong> by default. The CLI does not scrub unless you pass <code>/scrub:true</code>.</p>
+<p><strong>Fix</strong></p>
+<p>Run with scrubbing on and share only the files in <code>&lt;outdir&gt;\vHC-AnonymousReport</code>:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="n">VeeamHealthCheck</span><span class="p">.</span><span class="n">exe</span> <span class="p">/</span><span class="n">run</span> <span class="p">/</span><span class="n">scrub</span><span class="p">:</span><span class="n">true</span>
+</code></pre></div>
+<p><strong>What scrubbing covers</strong></p>
+<ul>
+<li>Job, media pool, repository, server, path, VM, scale-out repository, tenant and location names are replaced with generated tokens, plus email addresses, descriptions, Entra tenant names and the VB365 license contact (all in 3.1.0).</li>
+<li>A final pass over the HTML and JSON replaces any registered real value that still appears in the text, and every private-range IPv4 address (<code>10.x</code>, <code>172.16</code> to <code>172.31</code>, <code>192.168</code>, <code>169.254</code>, <code>127.x</code>).</li>
+</ul>
+<p><strong>What it does not cover</strong></p>
+<ul>
+<li>The final pass does not match public IPv4 addresses by pattern, because they look like product versions such as <code>13.0.2.29</code>. A public address is only replaced if the scrubber registered it from a field it handles.</li>
+<li>The <code>Original</code> folder is never scrubbed. It holds the raw CSVs and the logs, and the key files <code>vHC_KeyFile.xml</code> and <code>vHC_KeyFile.json</code> that map each token back to the real name. Do not share any of it.</li>
+<li>In 3.1.0, the per-job pages in <code>vHC-AnonymousReport\JobSessionReports</code> show the real job name in their heading. This is fixed on the <code>dev</code> branch and ships in the next release; until then leave that folder out.</li>
+<li>PDF and PowerPoint are not produced for a scrubbed report (<a href="#why-is-there-no-pdf-or-powerpoint-file">why</a>).</li>
+</ul>
+<p><strong>Check</strong></p>
+<p>Search the files in <code>vHC-AnonymousReport</code> for your server names, domain and customer names before you send them.</p>
+<h2 id="where-do-the-report-logs-and-csv-files-go">Where do the report, logs and CSV files go?<a class="headerlink" href="#where-do-the-report-logs-and-csv-files-go" title="Permanent link">&para;</a></h2>
+<p><strong>Symptom</strong></p>
+<p>You cannot find the report or the log, or the run fails with <code>Access to the path 'C:\temp\vHC\Original\vHC_KeyFile.xml' is denied</code> after you chose another folder.</p>
+<p><strong>Cause</strong></p>
+<p>Everything is written under one output folder. The default is <code>C:\temp\vHC</code>.</p>
+<table>
+<thead>
+<tr>
+<th>What</th>
+<th>Where</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Report, not scrubbed</td>
+<td><code>&lt;outdir&gt;\vHC-Report\Veeam Health Check Report_VBR_&lt;server&gt;_&lt;yyyy.MM.dd.HHmmss&gt;.html</code>, with a <code>.json</code> of the same name</td>
+</tr>
+<tr>
+<td>Report, scrubbed</td>
+<td><code>&lt;outdir&gt;\vHC-AnonymousReport\Veeam Health Check Report_VBR_&lt;id&gt;_&lt;yyyy.MM.dd.HHmmss&gt;.html</code></td>
+</tr>
+<tr>
+<td>Per-job session reports</td>
+<td><code>JobSessionReports</code> inside the report folder</td>
+</tr>
+<tr>
+<td>Collected CSV files</td>
+<td><code>&lt;outdir&gt;\Original\VBR\&lt;server&gt;\&lt;timestamp&gt;</code> (VB365: <code>&lt;outdir&gt;\Original\VB365</code>)</td>
+</tr>
+<tr>
+<td>Logs</td>
+<td><code>&lt;outdir&gt;\Original\Log</code>: <code>Job.HealthCheck_&lt;date&gt;_&lt;time&gt;_.log</code> and <code>CollectorVeeamConfigScript.log</code> (VB365: <code>CollectorMain.log</code> in <code>&lt;outdir&gt;\Original\VB365</code>)</td>
+</tr>
+<tr>
+<td>Scrub key files</td>
+<td><code>&lt;outdir&gt;\Original\vHC_KeyFile.xml</code> and <code>vHC_KeyFile.json</code></td>
+</tr>
+</tbody>
+</table>
+<p>VB365 reports use <code>_VB365_</code> in the file name instead of <code>_VBR_</code>.</p>
+<p><strong>Fix</strong></p>
+<p>Set the folder in the GUI (<strong>Output path</strong>) or on the CLI with an equals sign:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="n">VeeamHealthCheck</span><span class="p">.</span><span class="n">exe</span> <span class="p">/</span><span class="n">run</span> <span class="p">/</span><span class="n">outdir</span><span class="p">=</span><span class="n">D</span><span class="p">:\</span><span class="n">Reports</span>
+</code></pre></div>
+<p>The account running Health Check needs write access to that folder. Before 3.0.1.169, <code>/outdir</code> was ignored for the log and the key file, which still went to <code>C:\temp\vHC\Original</code>. Before 3.1.0, the GUI wrote its main log there too, so a user without write access to <code>C:\temp\vHC</code> got no main log.</p>
+<h2 id="why-does-health-check-fail-with-an-mfa-enabled-account">Why does Health Check fail with an MFA-enabled account?<a class="headerlink" href="#why-does-health-check-fail-with-an-mfa-enabled-account" title="Permanent link">&para;</a></h2>
+<p><strong>Symptom</strong></p>
+<p>The run stops during the MFA check with:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>Unable to connect to VBR because the current account is MFA-enabled. Please run Veeam Health Check from Command Prompt or PowerShell using a non-MFA-enabled account, or provide alternate credentials in the app.
+</code></pre></div>
+<p>The log shows <code>Connect-VBRServer : Unable to connect to the server with MFA-enabled user account</code>. With <code>/silent</code> the exit code is 4.</p>
+<p><strong>Cause</strong></p>
+<p>Veeam's PowerShell does not support MFA-enabled accounts; Veeam documents that PowerShell must run under an account with MFA disabled. Health Check connects through that PowerShell, so it cannot use such an account.</p>
+<p><strong>Fix</strong></p>
+<p>Run Health Check as a Windows account that has the Backup Administrator role and no MFA. For a remote run, enter the credentials of such an account when prompted, or add <code>/clearcreds</code> to the <code>/run</code> to replace saved ones.</p>
+<p>If the MFA check instead fails because it cannot find the VBR Console, and VBR is installed outside <code>C:\Program Files</code>, upgrade to 3.0.1.131 or later. Builds before that looked for the Console only under the default path; 3.0.1.142 and 3.0.1.157 widened the lookup.</p>
+<h2 id="why-are-my-hardened-repositories-not-shown-as-immutable">Why are my hardened repositories not shown as immutable?<a class="headerlink" href="#why-are-my-hardened-repositories-not-shown-as-immutable" title="Permanent link">&para;</a></h2>
+<p><strong>Symptom</strong></p>
+<p>In the SOBR Extent Details table, Linux Hardened extents show <strong>Use Immutability</strong> as false, or a SOBR shows <strong>CapTier Immutable</strong> as false although the extents are immutable.</p>
+<p><strong>Cause</strong></p>
+<ul>
+<li>On VBR v13 the <code>IsImmutabilitySupported</code> property no longer exists on repository objects, so a collector that read it directly got nothing for SOBR performance extents. The collector now calls <code>GetImmutabilitySettings().IsEnabled</code>. This is fixed in 3.0.1.101 and later.</li>
+<li><strong>CapTier Immutable</strong> and <strong>Immutable Period</strong> describe the capacity tier only. They show false when the SOBR has no capacity tier or its capacity tier is not immutable, whatever the performance extents do.</li>
+</ul>
+<p><strong>Fix</strong></p>
+<p>Upgrade to 3.0.1.101 or later. To check what VBR reports for an extent:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="nb">Get-VBRBackupRepository</span> <span class="n">-ScaleOut</span> <span class="p">|</span> <span class="k">ForEach</span><span class="n">-Object</span> <span class="p">{</span> <span class="nb">Get-VBRRepositoryExtent</span> <span class="n">-Repository</span> <span class="nv">$_</span> <span class="p">}</span> <span class="p">|</span> <span class="nb">Select-Object</span> <span class="p">@{</span><span class="n">n</span><span class="p">=</span><span class="s1">'Extent'</span><span class="p">;</span> <span class="n">e</span><span class="p">={</span><span class="nv">$_</span><span class="p">.</span><span class="n">Repository</span><span class="p">.</span><span class="n">Name</span><span class="p">}},</span> <span class="p">@{</span><span class="n">n</span><span class="p">=</span><span class="s1">'Immutable'</span><span class="p">;</span> <span class="n">e</span><span class="p">={</span><span class="nv">$_</span><span class="p">.</span><span class="n">Repository</span><span class="p">.</span><span class="n">GetImmutabilitySettings</span><span class="p">().</span><span class="n">IsEnabled</span><span class="p">}}</span>
+</code></pre></div>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8z"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "..", "features": ["navigation.tabs", "navigation.sections", "navigation.expand", "navigation.top", "search.suggest", "search.highlight", "content.code.copy", "content.action.edit"], "search": "../assets/javascripts/workers/search.2c215733.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": null}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.d7400e89.min.js"></script>
+      
+    
+  </body>
+</html>

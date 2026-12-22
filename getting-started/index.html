@@ -16,7 +16,7 @@
         <link rel="prev" href="..">
       
       
-        <link rel="next" href="../features/">
+        <link rel="next" href="../faq/">
       
       
         
@@ -252,6 +252,25 @@
     
   
   Getting Started
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../faq/" class="md-tabs__link">
+        
+  
+  
+    
+  
+  FAQ
 
       </a>
     </li>
@@ -638,6 +657,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../faq/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    FAQ
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../features/" class="md-nav__link">
         
   
@@ -953,7 +999,7 @@
 <h1 id="getting-started">Getting Started<a class="headerlink" href="#getting-started" title="Permanent link">&para;</a></h1>
 <h2 id="requirements">Requirements<a class="headerlink" href="#requirements" title="Permanent link">&para;</a></h2>
 <ul>
-<li>Windows system with <strong>VBR Console</strong> or <strong>VB365</strong> installed</li>
+<li>Windows system that is either the <strong>VBR</strong> or <strong>VB365</strong> server itself, or has that product's <strong>Console</strong> installed at the server's build. See <a href="../faq/#should-i-run-health-check-on-the-backup-server-or-on-a-console-machine">Where should I run it?</a></li>
 <li>Run as an <strong>elevated user</strong> with <strong>Backup Administrator</strong> role</li>
 <li><strong>PowerShell 7</strong> on the machine running the tool, even for <code>/remote</code> runs. Required for VBR v13, where the minimum version comes from the installed VBR PowerShell module (7.6 or later for current v13 builds). VBR v12.3 can run under Windows PowerShell 5.1.</li>
 <li><strong>500 MB</strong> free disk space on <code>C:\</code> (default output: <code>C:\temp\vHC</code>)</li>
@@ -984,7 +1030,7 @@
 <h2 id="installation">Installation<a class="headerlink" href="#installation" title="Permanent link">&para;</a></h2>
 <ol>
 <li><strong><a href="https://github.com/VeeamHub/veeam-healthcheck/releases/latest">Download</a></strong> the latest <code>VeeamHealthCheck.zip</code></li>
-<li><strong>Extract</strong> the archive on your Veeam server</li>
+<li><strong>Extract</strong> the archive on your Veeam backup server, or on a Windows machine with the matching Veeam Console installed (<a href="../faq/#should-i-run-health-check-on-the-backup-server-or-on-a-console-machine">which one?</a>)</li>
 <li><strong>Run</strong> <code>VeeamHealthCheck.exe</code> as Administrator</li>
 </ol>
 <p>No installer. Single executable. The only prerequisite is PowerShell 7 where your VBR version requires it (see <a href="#requirements">Requirements</a>).</p>
@@ -1294,8 +1340,8 @@ history, and CI logs. Treat the credfile as a secret and delete it after use.</p
 <td>Run as Administrator with Backup Administrator role</td>
 </tr>
 <tr>
-<td><strong>"No Veeam installation detected"</strong></td>
-<td>Tool must run on a system with VBR Console or VB365 installed</td>
+<td><strong>"No Veeam Software detected"</strong></td>
+<td>No VBR or VB365 service runs on this machine. Run on the backup server, or add <code>/host=&lt;server&gt; /vbr</code> (or <code>/vb365</code>) on a machine with the matching Console. See <a href="../faq/#should-i-run-health-check-on-the-backup-server-or-on-a-console-machine">where to run it</a></td>
 </tr>
 <tr>
 <td><strong>Low disk space errors</strong></td>
@@ -1303,11 +1349,27 @@ history, and CI logs. Treat the credfile as a secret and delete it after use.</p
 </tr>
 <tr>
 <td><strong>PowerShell errors</strong></td>
-<td>Verify PowerShell 7 is installed and meets the VBR module's minimum version (7.6+ for VBR v13). In silent mode this is exit code 8</td>
+<td>Verify PowerShell 7 is installed and meets the VBR module's minimum version (7.6+ for VBR v13). In silent mode this is exit code 8. See <a href="../faq/#which-powershell-version-do-i-need">Which PowerShell version do I need?</a></td>
 </tr>
 <tr>
 <td><strong>Credentials not working</strong></td>
-<td>Add <code>/clearcreds</code> to a <code>/run</code> (for example <code>/run /remote /host=&lt;server&gt;</code>) so the saved credentials are cleared and you are prompted again. <code>/clearcreds</code> on its own does nothing</td>
+<td>Add <code>/clearcreds</code> to a <code>/run</code> (for example <code>/run /remote /host=&lt;server&gt;</code>) so the saved credentials are cleared and you are prompted again. <code>/clearcreds</code> on its own does nothing. If the error mentions MFA, see <a href="../faq/#why-does-health-check-fail-with-an-mfa-enabled-account">MFA-enabled accounts</a></td>
+</tr>
+<tr>
+<td><strong>The run hangs or never finishes</strong></td>
+<td>Match the last line of the log against the causes in the <a href="../faq/#why-does-the-run-hang-or-never-finish">FAQ entry</a></td>
+</tr>
+<tr>
+<td><strong>Report numbers look wrong</strong></td>
+<td>See the <a href="../faq/#why-do-the-report-numbers-look-wrong">FAQ entry</a></td>
+</tr>
+<tr>
+<td><strong>No PDF or PowerPoint file</strong></td>
+<td>Scrubbed reports never get a PDF or PowerPoint, and the GUI has no PowerPoint option. See the <a href="../faq/#why-is-there-no-pdf-or-powerpoint-file">FAQ entry</a></td>
+</tr>
+<tr>
+<td><strong>"local PowerShell module requires update to match server version"</strong></td>
+<td>The VBR Console on the machine running Health Check is an older build than the server. See the <a href="../faq/#powershell-module-requires-update-to-match-server-version">FAQ entry</a></td>
 </tr>
 </tbody>
 </table>
