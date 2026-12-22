@@ -111,6 +111,12 @@ try {
     $currentSection = @()
     $capturing = $false
 
+    # VBR writes "[time]    <22>    Info (3)    " (v12) or "[time]    <22> [0005]    Info (3)    "
+    # (v13) before the data. The part up to "(level)" may not contain ':' or ',', so the pattern
+    # can never eat into a "key: value" pair.
+    $prefixPattern = '^\[[^\]]*\]\s+[^:,]*?\(\d+\)\s+'
+    $unknownPrefixCount = 0
+
     $lineNum = 0
     foreach($line in $content){
         $lineNum++
@@ -133,13 +139,18 @@ try {
             }
             else{
                 if (-not ($line -match '\[VmcStats\]')) {
-                    $stripped = $line -replace '^\[[\d.:\s]+\]\s+\d+(?:\s+\[\w+\])?\s+\w+\s+\(\d+\)\s+', ''
+                    $stripped = $line -replace $prefixPattern, ''
+                    if ($stripped -match '^\[\d') { $unknownPrefixCount++ }
                     $currentSection += $stripped
                 }
             }
         }
     }
     Write-NasLog ("Scan complete: {0} line(s) processed, {1} section(s) found" -f $lineNum, $sections.Count)
+
+    if ($unknownPrefixCount -gt 0) {
+        Write-NasLog "$unknownPrefixCount line(s) have a VMC.log prefix this script does not recognise - NAS columns may be wrong" 'WARNING'
+    }
 
     # Here we set a new list to only contain the final data section from the log:
     $dataLines = $sections[$sections.Count-1]
@@ -172,9 +183,9 @@ try {
     Write-NasLog ("Parsed data section: {0} ObjectStorageSize, {1} SourceShareStats, {2} parent share(s), {3} child share(s), {4} v12 share line(s)" -f `
         $totalObjectStorageSize.Count, $nasBackupSourceShareStats.Count, $parentShares.Count, $childShares.Count, $totalShareSize.Count)
 
-    # Parse a log line into a hashtable of key-value pairs
+    # Parse a log line into key-value pairs, in the order the log lists them
     function ConvertTo-LogProperties([string]$logLine) {
-        $props = @{}
+        $props = [ordered]@{}
         $logLine.Trim() -split ', ' | ForEach-Object {
             $parts = $_.Split(':', 2)
             if ($parts.Count -eq 2) {
@@ -182,6 +193,17 @@ try {
             }
         }
         return $props
+    }
+
+    # Export-Csv takes its columns from the first row only, so give every row all columns.
+    function ConvertTo-UniformRows([object[]]$Rows) {
+        $columns = [System.Collections.Generic.List[string]]::new()
+        foreach ($row in $Rows) {
+            foreach ($prop in $row.PSObject.Properties) {
+                if (-not $columns.Contains($prop.Name)) { $columns.Add($prop.Name) }
+            }
+        }
+        if ($columns.Count -gt 0) { $Rows | Select-Object -Property $columns.ToArray() }
     }
 
     # Ensure the output directory exists before any of the three export stages below, so a
@@ -194,7 +216,7 @@ try {
     # every stage after it - only the stage that actually failed should end up missing its CSV.
     try {
         $csvData = @($totalObjectStorageSize | ForEach-Object { [PSCustomObject](ConvertTo-LogProperties $_) })
-        $csvData | Protect-VhciCsvInjection | Export-Csv -Path "$ReportPath\${VBRServer}_NasObjectSourceStorageSize.csv" -NoTypeInformation
+        ConvertTo-UniformRows $csvData | Protect-VhciCsvInjection | Export-Csv -Path "$ReportPath\${VBRServer}_NasObjectSourceStorageSize.csv" -NoTypeInformation
         Write-NasLog ("Exported {0} row(s) to {1}_NasObjectSourceStorageSize.csv" -f $csvData.Count, $VBRServer)
     } catch {
         Write-NasLog "FAILED exporting NasObjectSourceStorageSize.csv: $($_.Exception.Message)" 'ERROR'
@@ -202,7 +224,7 @@ try {
 
     try {
         $csvData2 = @($nasBackupSourceShareStats | ForEach-Object { [PSCustomObject](ConvertTo-LogProperties $_) })
-        $csvData2 | Protect-VhciCsvInjection | Export-Csv -Path "$ReportPath\${VBRServer}_NasFileData.csv" -NoTypeInformation
+        ConvertTo-UniformRows $csvData2 | Protect-VhciCsvInjection | Export-Csv -Path "$ReportPath\${VBRServer}_NasFileData.csv" -NoTypeInformation
         Write-NasLog ("Exported {0} row(s) to {1}_NasFileData.csv" -f $csvData2.Count, $VBRServer)
     } catch {
         Write-NasLog "FAILED exporting NasFileData.csv: $($_.Exception.Message)" 'ERROR'
@@ -212,7 +234,7 @@ try {
         # Parse v12 combined lines
         $v12Rows = @($totalShareSize | ForEach-Object {
             $props = ConvertTo-LogProperties $_
-            if (-not $props.ContainsKey('ParentServerID')) { $props['ParentServerID'] = $null }
+            if (-not $props.Contains('ParentServerID')) { $props['ParentServerID'] = $null }
             [PSCustomObject]$props
         })
 
@@ -220,7 +242,7 @@ try {
         $parentMap = @{}
         $parentShares | ForEach-Object {
             $props = ConvertTo-LogProperties $_
-            if ($props.ContainsKey('FileShareID')) {
+            if ($props.Contains('FileShareID')) {
                 $parentMap[$props['FileShareID']] = $props
             }
         }
@@ -228,7 +250,7 @@ try {
         # Parse v13 child lines and join with parent
         $v13Rows = @($childShares | ForEach-Object {
             $childProps = ConvertTo-LogProperties $_
-            $merged = @{}
+            $merged = [ordered]@{}
 
             # Start with parent properties (if parent found)
             $parentId = $childProps['ParentServerID']
@@ -244,16 +266,16 @@ try {
             }
 
             # Ensure ParentServerID always present
-            if (-not $merged.ContainsKey('ParentServerID')) { $merged['ParentServerID'] = $null }
+            if (-not $merged.Contains('ParentServerID')) { $merged['ParentServerID'] = $null }
             [PSCustomObject]$merged
         })
 
-        # Union v12 and v13 rows; v13 rows first so the header reflects the full v13 schema
+        # Union v12 and v13 rows
         $allShareRows = @()
         if ($v13Rows.Count -gt 0) { $allShareRows += $v13Rows }
         if ($v12Rows.Count -gt 0) { $allShareRows += $v12Rows }
 
-        $allShareRows | Protect-VhciCsvInjection | Export-Csv -Path "$ReportPath\${VBRServer}_NasSharesize.csv" -NoTypeInformation
+        ConvertTo-UniformRows $allShareRows | Protect-VhciCsvInjection | Export-Csv -Path "$ReportPath\${VBRServer}_NasSharesize.csv" -NoTypeInformation
         Write-NasLog ("Exported {0} row(s) to {1}_NasSharesize.csv ({2} v13 + {3} v12)" -f $allShareRows.Count, $VBRServer, $v13Rows.Count, $v12Rows.Count)
     } catch {
         Write-NasLog "FAILED exporting NasSharesize.csv: $($_.Exception.Message)" 'ERROR'

@@ -295,7 +295,7 @@
     },
     "NasObjectSourceStorageSize": {
       "required": [],
-      "reader": "CObjectShareVmcInfo (positional) via GetDynamicNasObjectSize(); no live lab has object NAS data, so the names are unverified and not enforced",
+      "reader": "CObjectShareVmcInfo (by name) via GetDynamicNasObjectSize(); no live lab has object NAS data, so the names are unverified and not enforced",
       "note": "golden NasInfo columns are invented; the real header comes from VMC.log key names (Get-NasInfo.ps1 ConvertTo-LogProperties)"
     },
     "NasSharesize": {

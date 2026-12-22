@@ -34,7 +34,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkl
                 {
                     foreach (var rec in n)
                     {
-                        if(rec.BackupMode != string.Empty)
+                        // File server lines carry no size; every share does, even one whose server is unknown.
+                        if (!string.IsNullOrEmpty(rec.TotalShareSize))
                         {
                             NasWorkloads nas = new();
                             nas.FileShareType = rec.FileShareType;
@@ -113,7 +114,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkl
                 }
                 else
                 {
-                    return $"{sizeD:0.00} KB";
+                    return $"{sizeD / 1024:0.00} KB";
                 }
             }
             catch(Exception ex)
