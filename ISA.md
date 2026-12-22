@@ -166,6 +166,36 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 - [x] **ISC-CHG.1**: Two branches off `dev` that each add a changelog entry, criteria, Test Strategy rows and a decision merge in either order with no conflict, and a release fold carries every line of both. — evidence: Pester `VhcChanges.Tests.ps1`, with a control case where direct appends conflict (2026-12-21)
 - [x] **ISC-CHG.2**: A PR into `dev` that adds an entry to `ChangeLog.md` `[Unreleased]`, or a criterion, Test Strategy row or decision to `ISA.md`, fails its `PR verification report` check with a message naming `changes/unreleased/`. — evidence: Pester `VhcChanges.Tests.ps1` "the PR check (-Against)" (2026-12-21)
 - [x] **ISC-CHG.3**: **Anti:** Folding never drops or rewrites a line that was in `ChangeLog.md`, `ISA.md` or a fragment, and refuses a criterion id that is already taken. — evidence: `Assert-VhcNothingLost` runs on every fold; Pester "folding" (2026-12-21)
+- [x] **ISC-112.1**: `Get-NasInfo.ps1` strips the whole VMC.log line prefix, both `[time]    <22>    Info (3)    ` and `[time]    <22> [0005]    Info (3)    `, so every CSV header is a VMC.log key name.
+- [x] **ISC-112.2**: A child share is exported with the `BackupMode` and `CacheRepository` of the file server its `ParentServerID` names.
+- [x] **ISC-112.3**: The three NAS CSVs list columns in the order they are first seen, never in a random order, and a column that only some rows have is still exported.
+- [x] **ISC-112.4**: The object storage row shows the size and object count of its own columns, whatever their order.
+- [x] **ISC-112.5**: **Anti:** A share with a size is never left out of the NAS table because its file server is unknown, and one blank or unreadable count never hides the other rows.
+- [x] **ISC-112.6**: A NAS size under 1 MB is shown as bytes / 1024 with the KB label.
+- [x] **ISC-112.7**: A NAS section with lines whose prefix is not recognised logs one WARNING in `CollectorNasInfo.log`, and every row is still exported.
+- [x] **ISC-112.8**: The NAS job total is the sum of `SourceGB`: 2560.00 GB for the golden CSVs. A blank `SourceGB` is called not reported; `OnDiskGB` never stands in for it.
+- [x] **ISC-112.9**: The JSON export lists file shares in a `nasWorkloads` section whose headers name the values under them, and `protectedWorkloads` has no `NAS-` rows.
+- [x] **ISC-112.10**: `_NasShareStats.csv` has one row per share or bucket with the size and counts of its newest complete restore point, whatever order Veeam returns the points in, and a share that also has a backup copy is listed once.
+- [x] **ISC-112.11**: **Anti:** The NAS table never shows 0 for a share only because VMC.log says 0: it shows the last completed backup, or why there is no number.
+- [x] **ISC-112.12**: Without VMC.log (remote backup server or appliance) the NAS table lists the shares that have a backup, and says that shares without one are not listed. With no readable backup it shows the job total. A size from a session that skipped files reads "At least", and the table says so when some backups could not be read.
+- [x] **ISC-112.13**: Losing one of a share's two sizes keeps the other, and a size that could not be read is blank in `_nasBackup.csv`, never 0.
+- [x] **ISC-183.1**: Protected Workloads shows used instances per license workload type and, for type VM, per backup platform, from `_LicUsage.csv`. — evidence: xUnit + golden import (2026-12-22)
+- [x] **ISC-183.2**: The used instances in `_LicUsage.csv` add up to the `UsedInstances` VBR reports. — evidence: live VBR 13.2 lab: 21 = 21 (2026-12-22)
+- [x] **ISC-183.3**: A licensed VM that matches no backup is shown as "Unmatched", never left out or assigned a guessed platform. — evidence: Pester (2026-12-22)
+- [x] **ISC-183.4**: Each agent backup is resolved on its own, so one that has only restore points still marks its machine protected. — evidence: Pester, fails on dev (2026-12-22)
+- [x] **ISC-183.5**: Backups are sorted by platform, so a VM whose only backup is a copy is protected. — evidence: Pester, fails on dev (2026-12-22)
+- [x] **ISC-183.6**: **Anti:** A replica or a tape backup alone never marks a VM protected. — evidence: Pester (2026-12-22)
+- [x] **ISC-183.7**: A platform whose collection failed is "Not collected" in its table, and the KPI card names it. — evidence: Pester + xUnit (2026-12-22)
+- [x] **ISC-183.8**: A platform whose inventory call warned is marked as possibly incomplete. — evidence: Pester + xUnit (2026-12-22)
+- [x] **ISC-183.9**: A VM counts as protected by an agent only when the machine names are equal, or one is the short form of the other. — evidence: xUnit (2026-12-22)
+- [x] **ISC-183.10**: Every Entra tenant, log job and tenant job has its own CSV row. — evidence: Pester, fails on dev (2026-12-22)
+- [x] **ISC-183.11**: Backups on any other platform are counted per platform. — evidence: Pester + xUnit (2026-12-22)
+- [x] **ISC-183.12**: A CSV set from an earlier release (none of the new files) still renders the same VMware, Hyper-V and Physical numbers. — evidence: golden import, old build against new: 23 of 24 sections identical, the other is the new name list (2026-12-22)
+- [x] **ISC-183.13**: Managed Servers counts a VM only on the server its path starts with, matched as a whole name. — evidence: xUnit (2026-12-22)
+- [x] **ISC-183.14**: The KPI card and the tables count the same workloads when a VMware VM and a Hyper-V VM share a name. — evidence: xUnit (2026-12-22)
+- [x] **ISC-216.1**: Every VMware, Hyper-V, physical and other-platform workload is listed by name with its status, unprotected first. — evidence: xUnit (2026-12-22)
+- [x] **ISC-216.2**: **Anti:** A scrubbed report contains no workload name from the name list, in the HTML or the JSON. — evidence: xUnit + scrubbed golden import, 0 of 19 names (2026-12-22)
+- [x] **ISC-216.3**: The PowerPoint export keeps the name list's title and leaves out its rows. — evidence: xUnit (2026-12-22)
 
 ## Test Strategy
 
@@ -279,6 +309,39 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 | ISC-CHG.1 | unit | Pester `VhcChanges.Tests.ps1` "two PRs merge in any order" (real `git merge` on this repo's files) | 0 failed | Pester |
 | ISC-CHG.2 | unit | Pester `VhcChanges.Tests.ps1` "the PR check (-Against)" | 0 failed | Pester |
 | ISC-CHG.3 | unit | Pester `VhcChanges.Tests.ps1` "folding" and "fragment format" | 0 failed | Pester |
+| ISC-112.1 | unit | `Get-NasInfo.Tests.ps1`: both prefix formats | IDs exported under their own names | Pester |
+| ISC-112.2 | unit | same file: child share with a known file server | server fields on the child row | Pester |
+| ISC-112.3 | unit | same file: first row has fewer columns than a later one | all columns, log order | Pester |
+| ISC-112.4 | unit | `NasSourceInfoTests`: shuffled object columns, and a CSV written by an earlier release | exact size and count | xUnit |
+| ISC-112.5 | unit | `NasSourceInfoTests`: share with a blank `BackupMode`; share with a blank count | all rows present | xUnit |
+| ISC-112.6 | unit | `NasSourceInfoTests`: 8600 bytes | 8.40 KB | xUnit |
+| ISC-112.7 | unit | `Get-NasInfo.Tests.ps1`: two unknown prefixes | exactly one WARNING, no ERROR, all rows exported | Pester |
+| ISC-112.1 | live | collector and report on a Windows lab host with NAS and object storage jobs | table equals VMC.log | live run |
+| ISC-112.8 | unit | `JobInfoNasSizeTests`: golden CSVs, one blank and all blank `SourceGB` | 2560.00 GB; partly and not reported | xUnit |
+| ISC-112.9 | unit | same file: full report JSON, plain and scrubbed | section headers and rows match | xUnit |
+| ISC-112.10 | unit | `Get-VhciNasJob.Tests.ps1`: oldest first with a newer incomplete point; backup plus copy | newest complete point; one row | Pester |
+| ISC-112.11 | unit | `NasSourceInfoTests`: VMC.log 0 with and without a completed backup | real size, or the reason | xUnit |
+| ISC-112.11 | live | report on a Windows lab host where the last backup of four shares was interrupted | sizes equal the last completed restore points | live run |
+| ISC-112.12 | unit | `NasSourceInfoTests`: no VMC.log CSVs | shares listed; empty when nothing is readable | xUnit |
+| ISC-112.12 | live | `integration-test-vbr-2` (remote appliance) report artifact | shares listed | CI |
+| ISC-112.13 | unit | `Get-VhciNasJob.Tests.ps1`: either size lookup throws | the other size is kept, the lost one is blank | Pester |
+| ISC-183.1 | unit | `ProtectedWorkloadDetailsTests` | rows rendered per type and platform | xUnit |
+| ISC-183.2 | live | collector on a Windows lab host with a real license | sum equals `UsedInstances` | live run |
+| ISC-183.3 | unit | `Get-VhcProtectedWorkloads.Tests.ps1` | Unmatched row | Pester |
+| ISC-183.4 | unit | same file | both machines protected | Pester |
+| ISC-183.5 | unit | same file | copy-only VM protected | Pester |
+| ISC-183.6 | unit | same file | replica-only and tape-only VMs unprotected | Pester |
+| ISC-183.7 | unit | same file and `ProtectedWorkloadDetailsTests` | status row, "Not collected", KPI note | Pester + xUnit |
+| ISC-183.8 | unit | same files | Partial status and note | Pester + xUnit |
+| ISC-183.9 | unit | `ProtectedWorkloadDetailsTests` | `XDC011` no match, short name match | xUnit |
+| ISC-183.10 | unit | `Get-VhcEntraId.Tests.ps1` | one row each | Pester |
+| ISC-183.11 | unit | `Get-VhcProtectedWorkloads.Tests.ps1` | rows per platform | Pester |
+| ISC-183.12 | import | golden CSVs without the new files, old build against new | same three rows | CLI import |
+| ISC-183.13 | unit | `ProtectedWorkloadDetailsTests` | `esx1` 0, `esx10` 2 | xUnit |
+| ISC-183.14 | unit | `ProtectedWorkloadDetailsTests` | 1 / 2 | xUnit |
+| ISC-216.1 | unit | `ProtectedWorkloadDetailsTests` | order and count | xUnit |
+| ISC-216.2 | unit | `ProtectedWorkloadDetailsTests` | names absent | xUnit |
+| ISC-216.3 | unit | `HtmlToPptxConverterTests` | title present, name absent | xUnit |
 
 ## Features
 
@@ -327,6 +390,22 @@ Deliver a Windows executable that, when run on a host with Veeam VBR or VB365 in
 - **2026-12-20** — **One unreadable restore point no longer zeroes a job (ISC-199.1..ISC-199.3).** An exception from `GetStorage()` escaped `Measure-VhciStorageSize` into the job-level catch, which threw away the sizes already read and wrote 0/0 OnDiskGB. Each lookup now fails on its own with a WARNING, and the rest of the job is still sized.
 - **2026-12-20** — **Plugin jobs are listed in Job Info (ISC-241.1..ISC-241.4).** Job Summary read `_pluginjobs.csv` and Job Info never did. The golden `_pluginjobs.csv` header was hand-written; the real one, read from `Get-VBRPluginJob`'s type on a Windows lab host (VBR 13.2.0.193), is `Id,Name,Type,LastRun,LastResult,LastState,NextRun,TargetRepositoryId,Description,IsEnabled`, so the reader goes by column name and the goldens stay as they are. The golden VBR report gains one Plugin PluginBackup Jobs section on purpose (ISC-40 does not hold across this branch). Items 2 and 3 of the issue (session JobId map, per-type collection log) are left for a follow-up.
 - **2026-12-21** — **Each PR adds its own change file; ChangeLog.md and ISA.md are folded at release (ISC-CHG.1..ISC-CHG.3).** #337 to #340 shared no code but conflicted with each other, because each appended at the same four spots: the top of a changelog group and the ends of Criteria, Test Strategy and Decisions. Separate files cannot conflict. `.gitattributes` `merge=union` was rejected: GitHub is widely reported to ignore it for PR merges, and it can duplicate or interleave lines. Until a release folds them, new criteria are read from `changes/unreleased/` as well as this file.
+- **2026-12-22** - The prefix pattern from #112 expected a bare thread number, but VBR writes `<22>`, so it did not match either format. The new one takes anything between the timestamp and the `(level)` that holds no `:` or `,`, so it cannot eat a `key: value` pair (ISC-112.1).
+- **2026-12-22** - Readers match by name rather than relying on the new fixed column order, because `/import` still has to read CSVs written by earlier releases (ISC-112.4).
+- **2026-12-22** - Share sizes come from restore points, not VMC.log (ISC-112.10, ISC-112.11). Measured on a lab host: after an interrupted backup VMC.log holds 0 for the share while its previous restore point holds the real size, and a share with a backup copy is counted twice. VMC.log is still what lists shares that have no backup.
+- **2026-12-22** - `Get-VBRUnstructuredBackupRestorePoint` returns the oldest point first on 13.x, so the points are sorted by `CreationTime` (ISC-112.10).
+- **2026-12-22** - A share protected by two jobs shows the newest completed backup, because adding them could count the same files twice (ISC-112.10).
+- **2026-12-22** - The restore point size is an internal Veeam lookup that failed on the remote appliance, so the last successful job session is the fallback: on a lab host its `ProcessedSize`, `TotalFiles` and `TotalFolders` equal the restore point's numbers. A session that skipped files gives "At least" (ISC-112.12).
+- **2026-12-22** - A share whose repository is gone leaves the job size blank when it is the job's only share. It was 0 (ISC-112.13).
+- **2026-12-22** - NAS rows left `protectedWorkloads` instead of adding columns to it: nothing in this repository reads that section, and its other rows are counts of workloads (ISC-112.9).
+- **2026-12-22** - VBR's license types have no cloud entry, so cloud VMs would fall under `VM`. A licensed workload's `InstanceId` equals the restore point's `ObjectId` (20 of 20 on a VBR 13.2 lab with Hyper-V), so each licensed VM takes the platform of its backup. The same match for Azure VMs is unproven until a server with an Azure appliance is read (ISC-183.1, ISC-183.3).
+- **2026-12-22** - `BackupPlatform` decides the platform, with `TypeToString` only when it is empty. It does not depend on the job type, so copies are covered without a list of labels. No VM backup copy was available on the lab, so this is unit-tested only (ISC-183.5).
+- **2026-12-22** - The golden `_HvUnprotected.csv` files used the type `VirtualMachine`; a real server returns `Vm`, which is what the report reads. The golden files change, not the report.
+- **2026-12-22** - `_HvUnprotected.csv` still lists hosts with their Type, as before: the live CSV check requires rows in it on every lab server, and the report drops them (ISC-183.12).
+- **2026-12-22** - The PowerPoint holds 12 rows a slide, so a few thousand names would add hundreds of slides (ISC-216.3).
+- **2026-12-22** - The KPI card counts VMware, Hyper-V and physical only. Other platforms have no inventory, so their protected workloads would raise the percentage without any unprotected ones to set against them (ISC-183.11).
+- **2026-12-22** - The live CSV check no longer requires the three Entra files on vbr-13-sql. That server returns no Entra tenant; the old collector wrote one blank row to each file, and the check passed on those. vbr-2 has a tenant and still requires all three (ISC-183.10).
+- **2026-12-22** - The NAS table is out of scope here; it is handled under #112.
 - **Source artifacts consulted:** `README.md`, the companion-monitor spec (since deleted), `CLAUDE.md`, `vHC/HC.sln`, top-level `Functions/` subdirectories, last 30 `git log --oneline` commits.
 
 <!-- TODO: run `Skill('ISA', 'interview me on this file')` to author Principles, refine Vision, and audit Criteria against actual lab runs. -->
