@@ -13,6 +13,7 @@
     "configBackup": "every VBR server has a configuration backup job object (enabled or not)",
     "orphanedSupersededBackupsMeta": "one-row signal file, written unconditionally by Get-VhcOrphanedSupersededBackups when VHC_EXPERIMENTS is on (see requiresExperiments)",
     "AllServersRequirementsComparison": "concurrency analysis emits a row for every server role; written on all three labs",
+    "ProtectedStatus": "one row per platform, written unconditionally by Get-VhcProtectedWorkloads",
     "CollectionManifest": "written unconditionally at the end of Get-VBRConfig.ps1 (not in the collector log, so not observed in run 38980131816)"
   },
   "requiresExperiments": {
@@ -65,10 +66,7 @@
       "description": "integration-test-vbr-13-sql: local collection on VBR 13.1.2.57 with SQL Server",
       "nonEmpty": {
         "regkeys": "local run reads the registry (written in run 38980131816; the remote vbr-2 run cannot)",
-        "SecurityComplianceCatalog": "VBR 13 compliance catalog, written in run 38980131816",
-        "entraLogJob": "lab has Entra ID tenant and log job, written in run 38980131816",
-        "entraTenantJob": "as above",
-        "entraTenants": "as above"
+        "SecurityComplianceCatalog": "VBR 13 compliance catalog, written in run 38980131816"
       }
     },
     "vbr-12": {

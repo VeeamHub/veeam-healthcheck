@@ -7,6 +7,7 @@ using System.Linq;
 using VeeamHealthCheck.Functions.Reporting.CsvHandlers;
 using VeeamHealthCheck.Functions.Reporting.Html.Shared;
 using VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables;
+using VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkloads;
 using VeeamHealthCheck.Shared;
 
 namespace VeeamHealthCheck.Functions.Reporting.Html.VBR
@@ -120,21 +121,11 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR
             var prot = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var unprot = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-            foreach (var v in (csv.ViProtectedReader() ?? Enumerable.Empty<CViProtected>()).Concat(csv.HvProtectedReader() ?? Enumerable.Empty<CViProtected>()))
-            {
-                if (!string.IsNullOrEmpty(v?.Name))
-                {
-                    prot.Add("vm:" + v.Name);
-                }
-            }
-
-            foreach (var v in (csv.ViUnProtectedReader() ?? Enumerable.Empty<CViProtected>()).Concat(csv.HvUnProtectedReader() ?? Enumerable.Empty<CViProtected>()))
-            {
-                if (v?.Type == "Vm" && !string.IsNullOrEmpty(v.Name))
-                {
-                    unprot.Add("vm:" + v.Name);
-                }
-            }
+            // The platform is part of the key: a VMware VM and a Hyper-V VM with one name are two workloads.
+            AddVms(prot, "vi:", csv.ViProtectedReader(), false);
+            AddVms(prot, "hv:", csv.HvProtectedReader(), false);
+            AddVms(unprot, "vi:", csv.ViUnProtectedReader(), true);
+            AddVms(unprot, "hv:", csv.HvUnProtectedReader(), true);
 
             foreach (var p in csv.GetPhysProtected() ?? Enumerable.Empty<dynamic>())
             {
@@ -153,7 +144,40 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR
             }
 
             unprot.ExceptWith(prot);
-            return Protected(prot.Count, unprot.Count);
+            var details = new CWorkloadDetails();
+            var failed = new[] { CWorkloadDetails.VMware, CWorkloadDetails.HyperV, CWorkloadDetails.Physical }.Where(details.Failed).ToList();
+            if (details.Failed(CWorkloadDetails.Other))
+            {
+                failed.Add("Other platforms");
+            }
+
+            return WithFailed(Protected(prot.Count, unprot.Count), failed);
+        }
+
+        // A platform that could not be read must not leave the card looking complete.
+        internal static KpiCard WithFailed(KpiCard card, IReadOnlyCollection<string> failed)
+        {
+            if (failed.Count == 0)
+            {
+                return card;
+            }
+
+            string missing = string.Join(", ", failed) + " not collected";
+            return card.Value == "N/A"
+                ? KpiCard.NotAvailable(card.Label, missing)
+                : card with { Note = card.Note + " · " + missing, Tone = card.Tone == KpiTone.Green ? KpiTone.Warning : card.Tone };
+        }
+
+        // The protected files have no Type column; the unprotected ones also list hosts and folders.
+        private static void AddVms(HashSet<string> names, string platform, IEnumerable<CViProtected> rows, bool vmTypeOnly)
+        {
+            foreach (var v in rows ?? Enumerable.Empty<CViProtected>())
+            {
+                if (!string.IsNullOrEmpty(v?.Name) && (!vmTypeOnly || v.Type == "Vm"))
+                {
+                    names.Add(platform + v.Name);
+                }
+            }
         }
 
         private static KpiCard LoadSessions()

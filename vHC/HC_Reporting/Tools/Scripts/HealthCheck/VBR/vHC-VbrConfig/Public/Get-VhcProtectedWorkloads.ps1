@@ -3,142 +3,223 @@
 function Get-VhcProtectedWorkloads {
     <#
     .Synopsis
-        Collects protected and unprotected workloads across VMware, Hyper-V, and physical platforms.
+        Collects protected and unprotected workloads per platform, and used license instances per workload type.
 
-        Protection status is resolved by partitioning the live inventory against the distinct names
-        of the most-recent restore points (OIBs) per platform. This replaces the prior
-        Find-VBR*Entity -Name <array> lookup, which:
-          * over-matched container/template nodes -- reporting MORE "protected" VMs than exist in
-            inventory (lab: 112 "protected" vs 104 total objects / 98 real VMs), and
-          * under-matched at multi-vCenter scale (customer issue #125: 11 "protected" of 2849).
-        The same array lookup also pulled the whole hierarchy tree (Datacenter/Cluster/Host/Folder
-        container nodes), not just VMs, which corrupted totals.
+        Protection is resolved by name: the live inventory of a platform is split by the names in that
+        platform's restore points. Veeam exposes no id that links a restore point to an inventory VM.
+          * VMware   -- Find-VBRViEntity, Type 'Vm' only, one row per display name (a VM shows up once per
+                        inventory view; see #125).
+          * Hyper-V  -- Find-VBRHvEntity. Only Type 'Vm' can be protected; hosts stay in _HvUnprotected.csv with
+                        their Type, and the report leaves them out.
+          * Physical -- Get-VBRDiscoveredComputer.
+          * Other    -- platforms with no inventory cmdlet (cloud VMs, Nutanix AHV, Proxmox): protected names only.
+        File shares, object storage and Entra ID have their own collectors.
 
-        New approach (proven on vbr-v13-rtm.home.lab):
-          * VMware  -- inventory = Find-VBRViEntity filtered to Type 'Vm' leaf objects, de-duplicated
-                       by VM display name so a VM enumerated in multiple inventory views is counted
-                       once. (No stable OIB<->inventory id exists at the VBR API surface; name is the
-                       only available correlation, confirmed empirically against the live lab.)
-          * Hyper-V -- inventory = Find-VBRHvEntity, partitioned by name membership (symmetric with
-                       the existing unprotected logic; only the broken -Name protected lookup changes).
-          * Physical-- inventory = Get-VBRDiscoveredComputer. Agent backups expose no OIBs via
-                       GetLastOibs(), so protected names fall back to restore-point enumeration.
+        Backups are sorted by BackupPlatform, not by TypeToString, so backup copies count. Replicas and
+        tape backups do not. Each backup is read on its own: agent backups may expose no OIBs, and then
+        that backup's restore points are used.
 
-        Each platform has its own inner try/catch so a failure on one does not skip the others.
-        Preserves the GetLastOibs($true) -> GetLastOibs() fallback pattern.
-        Exports _PhysProtected.csv, _PhysNotProtected.csv, _HvProtected.csv,
-                _HvUnprotected.csv, _ViProtected.csv, _ViUnprotected.csv.
-        Source: Get-VBRConfig.ps1 lines 2000-2099.
+        A licensed VM takes the platform of the restore point whose ObjectId equals its InstanceId.
+
+        A failure on one platform does not skip the others. _ProtectedStatus.csv says per platform
+        whether it was Collected, Partial or Failed, so the report never shows a failed platform as 0.
+        Exports _PhysProtected.csv, _PhysNotProtected.csv, _HvProtected.csv, _HvUnprotected.csv,
+                _ViProtected.csv, _ViUnprotected.csv, _OtherProtected.csv, _LicUsage.csv, _ProtectedStatus.csv.
     #>
     [CmdletBinding()]
     param()
 
-    $message = "Collecting protected workloads info..."
-    Write-LogFile $message
+    Write-LogFile "Collecting protected workloads info..."
 
-    $protected               = $null
-    $notprotected            = $null
-    $protectedHvEntityInfo   = $null
-    $unprotectedHvEntityInfo = $null
-    $protectedEntityInfo     = $null
-    $unprotectedEntityInfo   = $null
+    $physProtected = @(); $physUnprotected = @()
+    $hvProtected   = @(); $hvUnprotected   = @()
+    $viProtected   = @(); $viUnprotected   = @()
+    $other         = @(); $licUsage        = @()
+    $status        = [ordered]@{ 'VMware' = 'Collected'; 'Hyper-V' = 'Collected'; 'Physical' = 'Collected'; 'Other' = 'Collected'; 'License' = 'Collected' }
 
-    # Returns the distinct, non-empty restore-point (OIB) names for a set of backups, as a
-    # case-insensitive HashSet for O(1) membership tests. Uses the documented
-    # GetLastOibs($true) -> GetLastOibs() fallback; when both yield nothing (agent/physical
-    # backups expose no OIBs this way) it falls back to restore-point enumeration.
-    function Get-VhcProtectedNames {
-        param($Backups)
-        $names = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
-        if ($null -eq $Backups) { return , $names }
-        $oibs = $null
-        try { $oibs = $Backups.GetLastOibs($true) }
-        catch {
-            try { $oibs = $Backups.GetLastOibs() } catch { $oibs = $null }
+    # The platform a backup belongs to, or $null when it is not counted here.
+    function Get-BackupPlatformName {
+        param($Backup)
+        $type     = [string]$Backup.TypeToString
+        $platform = [string]$Backup.BackupPlatform.Platform
+        if ($Backup.IsTapeBackup -or "$($Backup.JobType)" -match 'Replica|Cdp' -or $type -match 'Replica') { return $null }
+        if ($platform -match '^E(NasBackup|EntraId|Conf|Tape|Test|CdpGuest)') { return $null }
+        if ($platform -in 'EVmware', 'EVcd', 'EEmulatedVmWare') { return 'VMware' }
+        if ($platform -eq 'EHyperV') { return 'Hyper-V' }
+        if ($platform -in 'EEndPoint', 'ELinuxPhysical' -or $type -like '*Agent*') { return 'Physical' }
+        if (-not $platform) {
+            if ($type -like 'VMware Backup*') { return 'VMware' }
+            if ($type -like 'Hyper-V Backup*') { return 'Hyper-V' }
+            if ($type -match '^(File|Object Storage)|Entra|Tape|Configuration') { return $null }
         }
-        foreach ($o in @($oibs)) {
-            if ($null -ne $o -and $o.Name) { [void]$names.Add([string]$o.Name) }
-        }
-        if ($names.Count -eq 0) {
-            foreach ($b in @($Backups)) {
-                try {
-                    foreach ($rp in @(Get-VBRRestorePoint -Backup $b)) {
-                        if ($rp.Name) { [void]$names.Add([string]$rp.Name) }
-                    }
+        if ($platform -eq 'EAHV') { return 'Nutanix AHV' }
+        # Cloud and plug-in platforms share one platform value, so only the label tells them apart.
+        $label = ($type -replace '\s*Backup(\s+Copy)?$', '').Trim()
+        if ($label) { return $label }
+        return 'Unknown'
+    }
+
+    # Logs the warnings of an inventory call. True when there were any: the inventory may be only part of
+    # the real one. A notice that the cmdlet is obsolete says nothing about the data.
+    function Test-IncompleteWarning {
+        param($Warnings, [string]$Platform)
+        $relevant = @($Warnings | Where-Object { $_ -and "$_" -notmatch 'obsolete|deprecated' })
+        foreach ($w in $relevant) { Write-LogFile "Warning while listing $Platform workloads: $w" -LogLevel "WARNING" }
+        return $relevant.Count -gt 0
+    }
+
+    # Platform -> names, and restore point ObjectId -> platform.
+    $names        = @{}
+    $platformById = @{}
+    $backupsRead  = $true
+    $allPointsRead = $true
+    try {
+        $backups = @(Get-VBRBackup | Where-Object { $_ } |
+            ForEach-Object { [pscustomobject]@{ Backup = $_; Platform = (Get-BackupPlatformName -Backup $_) } } |
+            Where-Object { $_.Platform })
+        # Unknown ones last: a copy whose label names no platform takes the platform of the backup it copies.
+        $ordered = @($backups | Where-Object { $_.Platform -ne 'Unknown' }) + @($backups | Where-Object { $_.Platform -eq 'Unknown' })
+        foreach ($entry in $ordered) {
+            $backup   = $entry.Backup
+            $platform = $entry.Platform
+            # Without a source backup, the platform value itself names it, unless many platforms share that value.
+            $value    = [string]$backup.BackupPlatform.Platform
+            $fallback = if ($value -and $value -notmatch '^E(CustomPlatform|Extension)') { $value -replace '^E', '' } else { 'Unknown' }
+
+            $points = @()
+            try { $points = @($backup.GetLastOibs($true)) }
+            catch { try { $points = @($backup.GetLastOibs()) } catch { $points = @() } }
+            $points = @($points | Where-Object { $_ -and $_.Name })
+            if ($points.Count -eq 0) {
+                try { $points = @(Get-VBRRestorePoint -Backup $backup | Where-Object { $_ -and $_.Name }) }
+                catch {
+                    $allPointsRead = $false
+                    Write-LogFile "Restore points of a $platform backup could not be read: $($_.Exception.Message)" -LogLevel "WARNING"
+                    $key = if ($status.Contains($platform)) { $platform } else { 'Other' }
+                    $status[$key] = 'Partial'
                 }
-                catch {}
+            }
+
+            foreach ($point in $points) {
+                $id    = [string]$point.ObjectId
+                $owner = $platform
+                if ($platform -eq 'Unknown') {
+                    $owner = if ($id -and $platformById.ContainsKey($id)) { $platformById[$id] } else { $fallback }
+                }
+                if (-not $names.ContainsKey($owner)) {
+                    $names[$owner] = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+                }
+                [void]$names[$owner].Add([string]$point.Name)
+                if ($id -and -not $platformById.ContainsKey($id)) { $platformById[$id] = $owner }
             }
         }
-        return , $names
-    }
-
-    # VMware workloads
-    try {
-        $vmbackups      = Get-VBRBackup | Where-Object { $_.TypeToString -eq "VMware Backup" }
-        $protectedNames = Get-VhcProtectedNames -Backups $vmbackups
-
-        # VM leaf objects only (Type 'Vm') -- excludes Datacenter/Cluster/Host/Folder container
-        # nodes that Find-VBRViEntity otherwise returns and that previously corrupted totals.
-        # De-duplicate by VM display name so a VM enumerated in multiple inventory views collapses
-        # to one workload row (the multi-vCenter duplication behind #125).
-        # NOTE: Veeam exposes no stable id linking a restore point (OIB) to an inventory VM -- name
-        # is the only available correlation -- so protection status is name-resolved, and the
-        # inventory is name-keyed to keep protected/unprotected internally consistent. In the rare
-        # case where genuinely distinct VMs share a display name, they count as one workload.
-        $viInventory = Find-VBRViEntity |
-            Where-Object { "$($_.Type)" -eq 'Vm' } |
-            Group-Object { [string]$_.Name } |
-            ForEach-Object { $_.Group[0] }
-
-        $protectedEntityInfo   = $viInventory | Where-Object { $protectedNames.Contains([string]$_.Name) }
-        $unprotectedEntityInfo = $viInventory | Where-Object { -not $protectedNames.Contains([string]$_.Name) }
     }
     catch {
-        Write-LogFile "Failed on VMware workloads: $($_.Exception.Message)" -LogLevel "ERROR"
+        # Without the backups every workload would look unprotected.
+        $backupsRead = $false
+        foreach ($p in 'VMware', 'Hyper-V', 'Physical', 'Other') { $status[$p] = 'Failed' }
+        Write-LogFile "Failed to list backups for protected workloads: $($_.Exception.Message)" -LogLevel "ERROR"
         Add-VhciModuleError -CollectorName 'ProtectedWorkloads' -ErrorMessage $_.Exception.Message
     }
 
-    # Hyper-V workloads
+    if ($backupsRead) {
+        foreach ($p in 'VMware', 'Hyper-V', 'Physical') {
+            if (-not $names.ContainsKey($p)) { $names[$p] = New-Object 'System.Collections.Generic.HashSet[string]' }
+        }
+
+        # VMware workloads
+        try {
+            $warned    = $null
+            $inventory = @(Find-VBRViEntity -WarningVariable warned |
+                Where-Object { "$($_.Type)" -eq 'Vm' } |
+                Group-Object { [string]$_.Name } |
+                ForEach-Object { $_.Group[0] })
+            if (Test-IncompleteWarning $warned 'VMware') { $status['VMware'] = 'Partial' }
+            $viProtected   = @($inventory | Where-Object { $names['VMware'].Contains([string]$_.Name) })
+            $viUnprotected = @($inventory | Where-Object { -not $names['VMware'].Contains([string]$_.Name) })
+        }
+        catch {
+            $status['VMware'] = 'Failed'
+            Write-LogFile "Failed on VMware workloads: $($_.Exception.Message)" -LogLevel "ERROR"
+            Add-VhciModuleError -CollectorName 'ProtectedWorkloads' -ErrorMessage $_.Exception.Message
+        }
+
+        # Hyper-V workloads
+        try {
+            $warned    = $null
+            $inventory = @(Find-VBRHvEntity -WarningVariable warned | Where-Object { $_ })
+            if (Test-IncompleteWarning $warned 'Hyper-V') { $status['Hyper-V'] = 'Partial' }
+            $isProtected   = { "$($_.Type)" -eq 'Vm' -and $names['Hyper-V'].Contains([string]$_.Name) }
+            $hvProtected   = @($inventory | Where-Object $isProtected)
+            $hvUnprotected = @($inventory | Where-Object { -not (& $isProtected) })
+        }
+        catch {
+            $status['Hyper-V'] = 'Failed'
+            Write-LogFile "Failed on Hyper-V workloads: $($_.Exception.Message)" -LogLevel "ERROR"
+            Add-VhciModuleError -CollectorName 'ProtectedWorkloads' -ErrorMessage $_.Exception.Message
+        }
+
+        # Physical workloads
+        try {
+            $warned    = $null
+            $inventory = @(Get-VBRDiscoveredComputer -WarningVariable warned | Where-Object { $_ })
+            if (Test-IncompleteWarning $warned 'Physical') { $status['Physical'] = 'Partial' }
+            $physProtected   = @($inventory | Where-Object { $names['Physical'].Contains([string]$_.Name) })
+            $physUnprotected = @($inventory | Where-Object { -not $names['Physical'].Contains([string]$_.Name) })
+        }
+        catch {
+            $status['Physical'] = 'Failed'
+            Write-LogFile "Failed on physical workloads: $($_.Exception.Message)" -LogLevel "ERROR"
+            Add-VhciModuleError -CollectorName 'ProtectedWorkloads' -ErrorMessage $_.Exception.Message
+        }
+
+        $other = @(foreach ($p in @($names.Keys | Where-Object { $_ -notin 'VMware', 'Hyper-V', 'Physical' } | Sort-Object)) {
+            foreach ($n in @($names[$p] | Sort-Object)) { [pscustomobject][ordered]@{ Platform = $p; Name = $n } }
+        })
+    }
+
+    # Used license instances. The cmdlet returns one array object, so it is unrolled first.
     try {
-        $hvvmbackups      = Get-VBRBackup | Where-Object { $_.TypeToString -eq "Hyper-V Backup" }
-        $hvProtectedNames = Get-VhcProtectedNames -Backups $hvvmbackups
-
-        # Partition a single Find-VBRHvEntity enumeration by name membership -- symmetric protected
-        # / unprotected, replacing the broken Find-VBRHvEntity -Name <array> protected lookup.
-        $hvInventory = @(Find-VBRHvEntity)
-
-        $protectedHvEntityInfo   = $hvInventory | Where-Object { $hvProtectedNames.Contains([string]$_.Name) }
-        $unprotectedHvEntityInfo = $hvInventory | Where-Object { -not $hvProtectedNames.Contains([string]$_.Name) }
+        $license   = Get-VBRInstalledLicense
+        $workloads = @(Get-VBRLicensedInstanceWorkload -License $license | ForEach-Object { $_ } | Where-Object { $_ })
+        $licUsage  = @($workloads | Group-Object {
+                $platform = ''
+                if ("$($_.Type)" -eq 'VM') {
+                    $platform = $platformById[[string]$_.InstanceId]
+                    if (-not $platform) { $platform = 'Unmatched' }
+                }
+                "$($_.Type)|$platform"
+            } | Sort-Object Name | ForEach-Object {
+                $key  = $_.Name.Split('|')
+                $used = ($_.Group | Measure-Object -Property UsedInstancesNumber -Sum).Sum
+                [pscustomobject][ordered]@{
+                    Type          = $key[0]
+                    Platform      = $key[1]
+                    Workloads     = $_.Count
+                    UsedInstances = [math]::Round([double]$used, 2).ToString([System.Globalization.CultureInfo]::InvariantCulture)
+                }
+            })
+        if (-not $backupsRead -or -not $allPointsRead) { $status['License'] = 'Partial' }
     }
     catch {
-        Write-LogFile "Failed on Hyper-V workloads: $($_.Exception.Message)" -LogLevel "ERROR"
-        Add-VhciModuleError -CollectorName 'ProtectedWorkloads' -ErrorMessage $_.Exception.Message
-    }
-
-    # Physical workloads
-    try {
-        $phys               = Get-VBRDiscoveredComputer
-        $physbackups        = Get-VBRBackup | Where-Object { $_.TypeToString -like "*Agent*" }
-        $physProtectedNames = Get-VhcProtectedNames -Backups $physbackups
-
-        $protected    = $phys | Where-Object { $physProtectedNames.Contains([string]$_.Name) }
-        $notprotected = $phys | Where-Object { -not $physProtectedNames.Contains([string]$_.Name) }
-    }
-    catch {
-        Write-LogFile "Failed on physical workloads: $($_.Exception.Message)" -LogLevel "ERROR"
-        Add-VhciModuleError -CollectorName 'ProtectedWorkloads' -ErrorMessage $_.Exception.Message
+        $status['License'] = 'Failed'
+        Write-LogFile "Used license instances per workload could not be read: $($_.Exception.Message)" -LogLevel "WARNING"
     }
 
     Write-LogFile "Exporting Protected Workloads files..."
-    $protected             | Export-VhciCsv -FileName '_PhysProtected.csv'
-    $notprotected          | Export-VhciCsv -FileName '_PhysNotProtected.csv'
-    $protectedHvEntityInfo   | Select-Object Name, PowerState, ProvisionedSize, UsedSize, Path |
-        Sort-Object PoweredOn, Path, Name | Export-VhciCsv -FileName '_HvProtected.csv'
-    $unprotectedHvEntityInfo | Select-Object Name, PowerState, ProvisionedSize, UsedSize, Path, Type |
-        Sort-Object Type, PoweredOn, Path, Name | Export-VhciCsv -FileName '_HvUnprotected.csv'
-    $protectedEntityInfo     | Select-Object Name, PowerState, ProvisionedSize, UsedSize, Path |
-        Sort-Object PoweredOn, Path, Name | Export-VhciCsv -FileName '_ViProtected.csv'
-    $unprotectedEntityInfo   | Select-Object Name, PowerState, ProvisionedSize, UsedSize, Path, Type |
-        Sort-Object Type, PoweredOn, Path, Name | Export-VhciCsv -FileName '_ViUnprotected.csv'
+    $physProtected   | Export-VhciCsv -FileName '_PhysProtected.csv'
+    $physUnprotected | Export-VhciCsv -FileName '_PhysNotProtected.csv'
+    $hvProtected     | Select-Object Name, PowerState, ProvisionedSize, UsedSize, Path |
+        Sort-Object Path, Name | Export-VhciCsv -FileName '_HvProtected.csv'
+    $hvUnprotected   | Select-Object Name, PowerState, ProvisionedSize, UsedSize, Path, Type |
+        Sort-Object Type, Path, Name | Export-VhciCsv -FileName '_HvUnprotected.csv'
+    $viProtected     | Select-Object Name, PowerState, ProvisionedSize, UsedSize, Path |
+        Sort-Object Path, Name | Export-VhciCsv -FileName '_ViProtected.csv'
+    $viUnprotected   | Select-Object Name, PowerState, ProvisionedSize, UsedSize, Path, Type |
+        Sort-Object Path, Name | Export-VhciCsv -FileName '_ViUnprotected.csv'
+    $other           | Export-VhciCsv -FileName '_OtherProtected.csv'
+    $licUsage        | Export-VhciCsv -FileName '_LicUsage.csv'
+    $status.GetEnumerator() | ForEach-Object { [pscustomobject][ordered]@{ Platform = $_.Key; Status = $_.Value } } |
+        Export-VhciCsv -FileName '_ProtectedStatus.csv'
     Write-LogFile "Exporting Protected Workloads files...OK"
 }

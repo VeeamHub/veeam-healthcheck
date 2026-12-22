@@ -585,13 +585,16 @@ namespace VeeamHealthCheck.Html.VBR
         {
             string s = this.form.SectionStartWithButtonNoTable("protectedworkloads", VbrLocalizationHelper.PlTitle, VbrLocalizationHelper.PlButton);
             string summary = this.sum.ProtectedWorkloads();
+            var details = new CWorkloadDetails();
             List<NasWorkloads> nasWorkloads = new();
             try
             {
                 this.df.ProtectedWorkloadsToXml();
+                s += details.LicenseUseTable();
 
                 // vi table
                 s += "<h3>VMware Backups</h3>";
+                s += details.PartialNote(CWorkloadDetails.VMware);
                 s += this.form.Table();
                 s += "<thead><tr>" +
                 this.form.TableHeader(VbrLocalizationHelper.PlHdr0, VbrLocalizationHelper.PlHdrTT0) +
@@ -601,14 +604,15 @@ namespace VeeamHealthCheck.Html.VBR
                 s += this.form.TableHeaderEnd();
                 s += this.form.TableBodyStart();
                 s += "<tr>";
-                s += this.form.TableData((this.df.viProtectedNames.Distinct().Count() + this.df.viNotProtectedNames.Distinct().Count()).ToString(), string.Empty);
-                s += this.form.TableData(this.df.viProtectedNames.Distinct().Count().ToString(), string.Empty);
-                s += this.form.TableData(this.df.viNotProtectedNames.Distinct().Count().ToString(), string.Empty);
-                s += this.form.TableData(this.df.viDupes.ToString(), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.VMware, this.df.viProtectedNames.Distinct().Count() + this.df.viNotProtectedNames.Distinct().Count()), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.VMware, this.df.viProtectedNames.Distinct().Count()), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.VMware, this.df.viNotProtectedNames.Distinct().Count()), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.VMware, this.df.viDupes), string.Empty);
                 s += "</tr></tbody></table>";
 
                 // hv
                 s += "<h3>HV Backups</h3>";
+                s += details.PartialNote(CWorkloadDetails.HyperV);
                 s += this.form.Table();
 
                 // hv table
@@ -620,14 +624,15 @@ namespace VeeamHealthCheck.Html.VBR
                 s += this.form.TableHeaderEnd();
                 s += this.form.TableBodyStart();
                 s += "<tr>";
-                s += this.form.TableData((this.df.hvProtectedNames.Distinct().Count() + this.df.hvNotProtectedNames.Distinct().Count()).ToString(), string.Empty);
-                s += this.form.TableData(this.df.hvProtectedNames.Distinct().Count().ToString(), string.Empty);
-                s += this.form.TableData(this.df.hvNotProtectedNames.Distinct().Count().ToString(), string.Empty);
-                s += this.form.TableData(this.df.hvDupes.ToString(), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.HyperV, this.df.hvProtectedNames.Distinct().Count() + this.df.hvNotProtectedNames.Distinct().Count()), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.HyperV, this.df.hvProtectedNames.Distinct().Count()), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.HyperV, this.df.hvNotProtectedNames.Distinct().Count()), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.HyperV, this.df.hvDupes), string.Empty);
                 s += "</tr></tbody></table>";
 
                 // phys
                 s += "<h3>Physical Backups</h3>";
+                s += details.PartialNote(CWorkloadDetails.Physical);
                 s += this.form.Table();
                 s += "<thead><tr>";
                 s += this.form.TableHeader(VbrLocalizationHelper.PlHdr4, VbrLocalizationHelper.PlHdrTT4);
@@ -640,11 +645,13 @@ namespace VeeamHealthCheck.Html.VBR
 
                 // CDataFormer cd = new(true);
                 s += "<tr>";
-                s += this.form.TableData(this.df.vmProtectedByPhys.Distinct().Count().ToString(), string.Empty);
-                s += this.form.TableData((this.df.physNotProtNames.Distinct().Count() + this.df.physProtNames.Distinct().Count()).ToString(), string.Empty);
-                s += this.form.TableData(this.df.physProtNames.Distinct().Count().ToString(), string.Empty);
-                s += this.form.TableData(this.df.physNotProtNames.Distinct().Count().ToString(), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.Physical, this.df.vmProtectedByPhys.Distinct().Count()), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.Physical, this.df.physNotProtNames.Distinct().Count() + this.df.physProtNames.Distinct().Count()), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.Physical, this.df.physProtNames.Distinct().Count()), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.Physical, this.df.physNotProtNames.Distinct().Count()), string.Empty);
                 s += "</tr></tbody></table>";
+
+                s += details.OtherPlatformsTable();
 
                 try
                 {
@@ -792,8 +799,9 @@ namespace VeeamHealthCheck.Html.VBR
                         s += "</tbody></table>";
                     }
                 }
-                catch (Exception)
+                catch (Exception e)
                 {
+                    this.log.Error("Failed to add Entra table to HTML report: " + e.Message, false);
                 }
 
             }
@@ -804,6 +812,15 @@ namespace VeeamHealthCheck.Html.VBR
             }
 
             s += this.form.SectionEndNoTable(summary);
+
+            try
+            {
+                s += details.NameListCard(scrub);
+            }
+            catch (Exception ex)
+            {
+                this.log.Error("Failed to add the workload name list: " + ex.Message);
+            }
 
             // JSON protected workloads
             try
@@ -829,10 +846,10 @@ namespace VeeamHealthCheck.Html.VBR
                 List<string> headers = new() { "WorkloadType", "Total", "Protected", "Unprotected", "Duplicates" };
                 List<List<string>> rows = new()
                 {
-                    new List<string> { "VMware", viTotal.ToString(), viProtected.ToString(), viUnprotected.ToString(), viDupes.ToString() },
-                    new List<string> { "Hyper-V", hvTotal.ToString(), hvProtected.ToString(), hvUnprotected.ToString(), hvDupes.ToString() },
-                    new List<string> { "Physical", physTotal.ToString(), physProtected.ToString(), physUnprotected.ToString(), "N/A" },
-                    new List<string> { "PhysicalVMsProtected", physVmProtectedByPhys.ToString(), "N/A", "N/A", "N/A" },
+                    new List<string> { "VMware", details.Count(CWorkloadDetails.VMware, viTotal), details.Count(CWorkloadDetails.VMware, viProtected), details.Count(CWorkloadDetails.VMware, viUnprotected), details.Count(CWorkloadDetails.VMware, viDupes) },
+                    new List<string> { "Hyper-V", details.Count(CWorkloadDetails.HyperV, hvTotal), details.Count(CWorkloadDetails.HyperV, hvProtected), details.Count(CWorkloadDetails.HyperV, hvUnprotected), details.Count(CWorkloadDetails.HyperV, hvDupes) },
+                    new List<string> { "Physical", details.Count(CWorkloadDetails.Physical, physTotal), details.Count(CWorkloadDetails.Physical, physProtected), details.Count(CWorkloadDetails.Physical, physUnprotected), "N/A" },
+                    new List<string> { "PhysicalVMsProtected", details.Count(CWorkloadDetails.Physical, physVmProtectedByPhys), "N/A", "N/A", "N/A" },
                 };
 
                 // Sizes and file counts do not fit the headers above, so file shares have their own section.

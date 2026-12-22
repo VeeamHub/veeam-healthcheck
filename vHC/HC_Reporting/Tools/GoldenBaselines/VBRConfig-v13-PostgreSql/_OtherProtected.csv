@@ -1,0 +1,4 @@
+"Platform","Name"
+"Azure IaaS","VM-AZURE-DB01"
+"Azure IaaS","VM-AZURE-WEB01"
+"Nutanix AHV","AHV-APP01"

@@ -38,6 +38,18 @@ public sealed class HtmlToPptxConverterTests : IDisposable
     }
 
     [Fact]
+    public void ConvertHtmlToPptx_WorkloadNameList_KeepsTitleWithoutRows()
+    {
+        using var report = new GoldenVbrReport();
+        string html = report.Generate(scrub: false, requestPptx: true);
+        Assert.Contains("<td>VM-AZURE-WEB01</td>", html);
+        using PresentationDocument deck = PresentationDocument.Open(Path.ChangeExtension(report.HtmlPath, ".pptx"), false);
+        string text = string.Join("\n", Slides(deck).Select(Text));
+        Assert.Contains("Protected Workloads by Name", text);
+        Assert.DoesNotContain("VM-AZURE-WEB01", text);
+    }
+
+    [Fact]
     public void ConvertHtmlToPptx_GoldenImport_PreservesEveryMajorSectionTitle()
     {
         using var report = new GoldenVbrReport();

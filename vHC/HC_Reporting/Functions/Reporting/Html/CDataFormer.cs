@@ -19,6 +19,7 @@ using VeeamHealthCheck.Functions.Reporting.DataTypes;
 using VeeamHealthCheck.Functions.Reporting.Html.Shared;
 using VeeamHealthCheck.Functions.Reporting.Html.VBR;
 using VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.Job_Session_Summary;
+using VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkloads;
 using VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.Registry;
 using VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.Security;
 
@@ -361,7 +362,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html
                     foreach (var v in protectedVms)
                     {
 
-                        if (p.name.Contains(v.Name))
+                        if (CWorkloadDetails.SameMachine(p.name, v.Name))
                         {
                             vmProtectedByPhys.Add(v.Name);
                         }
@@ -369,7 +370,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html
 
                     foreach (var w in unProtectedVms)
                     {
-                        if (p.name.Contains(w.Name))
+                        if (CWorkloadDetails.SameMachine(p.name, w.Name))
                         {
                             vmProtectedByPhys.Add(w.Name);
                         }
@@ -391,8 +392,9 @@ namespace VeeamHealthCheck.Functions.Reporting.Html
                 this.log.Info(this.logStart + "Converting protected workloads data to xml..done!");
                 return 0;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                this.log.Error(this.logStart + "Failed to read protected workloads: " + ex.Message);
                 return 1;
             }
         }
@@ -836,7 +838,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html
                     {
                         if (!countedVMs.Contains(p.Name))
                         {
-                            if (p.Path.StartsWith(c.Name))
+                            if (CWorkloadDetails.SameMachine(p.Path?.Split('\\')[0], c.Name))
                             {
                                 vmCount++;
                                 protectedCount++;
@@ -851,7 +853,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html
                         {
                             if (!countedVMs.Contains(u.Name))
                             {
-                                if (u.Path.StartsWith(c.Name))
+                                if (CWorkloadDetails.SameMachine(u.Path?.Split('\\')[0], c.Name))
                                 {
                                     vmCount++;
                                     unProtectedCount++;
