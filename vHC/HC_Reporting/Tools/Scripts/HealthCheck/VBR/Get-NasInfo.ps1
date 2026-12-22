@@ -140,7 +140,7 @@ try {
             else{
                 if (-not ($line -match '\[VmcStats\]')) {
                     $stripped = $line -replace $prefixPattern, ''
-                    if ($stripped -match '^\[\d') { $unknownPrefixCount++ }
+                    if ($stripped.StartsWith('[')) { $unknownPrefixCount++ }
                     $currentSection += $stripped
                 }
             }
@@ -196,14 +196,18 @@ try {
     }
 
     # Export-Csv takes its columns from the first row only, so give every row all columns.
+    # Not Select-Object -Property: it reads names as wildcards and fails on one holding a '['.
     function ConvertTo-UniformRows([object[]]$Rows) {
-        $columns = [System.Collections.Generic.List[string]]::new()
+        $columns = [ordered]@{}
         foreach ($row in $Rows) {
-            foreach ($prop in $row.PSObject.Properties) {
-                if (-not $columns.Contains($prop.Name)) { $columns.Add($prop.Name) }
-            }
+            foreach ($prop in $row.PSObject.Properties) { $columns[$prop.Name] = $null }
         }
-        if ($columns.Count -gt 0) { $Rows | Select-Object -Property $columns.ToArray() }
+        foreach ($row in $Rows) {
+            $full = [ordered]@{}
+            foreach ($name in $columns.Keys) { $full[$name] = $null }
+            foreach ($prop in $row.PSObject.Properties) { $full[$prop.Name] = $prop.Value }
+            [PSCustomObject]$full
+        }
     }
 
     # Ensure the output directory exists before any of the three export stages below, so a

@@ -224,10 +224,24 @@ Describe 'Get-NasInfo VMC.log line prefix (#112)' {
         ($rows | Where-Object FileShareID -eq 'share-1').BackupMode | Should -Be 'Direct'
     }
 
-    It 'logs one WARNING when the prefix is not recognised' {
-        Invoke-NasInfo -Prefix '[21.12.2026 14:51:15.920] thread=22, Info - ' -Lines $script:NasLines
+    It 'logs one WARNING and still exports every row for the unknown prefix <Prefix>' -ForEach @(
+        @{ Prefix = '[21.12.2026 14:51:15.920] thread=22, Info - ' }
+        @{ Prefix = '[new format] thread=22, Info - ' }
+    ) {
+        Invoke-NasInfo -Prefix $Prefix -Lines $script:NasLines
 
         $log = [System.IO.File]::ReadAllText((Join-Path $script:TempPath 'CollectorNasInfo.log'))
         [regex]::Matches($log, '\[WARNING\].*prefix').Count | Should -Be 1
+        $log | Should -Not -Match '\[ERROR\]'
+        (Import-NasCsv 'NasSharesize').TotalShareSize | Should -Be @('5', '7', '1596656')
+        (Import-NasCsv 'NasObjectSourceStorageSize')[0].TotalObjectStorageSize | Should -Be '8600'
+    }
+
+    It 'exports rows whose column names differ only by case' {
+        Invoke-NasInfo -Prefix '[21.12.2026 14:51:15.920]    <22> [0005]    Info (3)    ' -Lines @(
+            'FileShareID: share-1, FileShareType: SMB, TotalShareSize: 1'
+            'FileShareID: share-2, FileShareType: SMB, totalShareSize: 2')
+
+        (Import-NasCsv 'NasSharesize').TotalShareSize | Should -Be @('1', '2')
     }
 }

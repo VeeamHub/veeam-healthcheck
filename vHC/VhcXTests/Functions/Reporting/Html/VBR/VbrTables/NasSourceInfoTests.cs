@@ -55,6 +55,25 @@ namespace VhcXTests.Functions.Reporting.Html.VBR.VbrTables
             Assert.Equal($"{2.0:0.00} MB", workloads[0].TotalShareSize);
         }
 
+        [Fact]
+        public void NasTable_ShareWithBlankCount_DoesNotHideTheOtherWorkloads()
+        {
+            this.WriteCsv(
+                "_NasSharesize.csv",
+                "FileShareType,TotalShareSize,TotalFilesCount,TotalFoldersCount,BackupMode",
+                "SMB,2097152,4,2,Direct",
+                "SmbServerChildShare,3145728,,1,");
+            this.WriteCsv(
+                "_NasObjectSourceStorageSize.csv",
+                "ObjectStorageBucketID,TotalObjectStorageSize,TotalObjectsCount",
+                "bucket-1,8600,");
+
+            var workloads = new NasSourceInfo().NasTable().nasWorkloads;
+
+            Assert.Equal(new[] { "SMB", "SmbServerChildShare", "Object" }, workloads.Select(w => w.FileShareType));
+            Assert.Equal(new[] { 4d, 0d, 0d }, workloads.Select(w => w.TotalFilesCount));
+        }
+
         private void WriteCsv(string name, params string[] lines)
         {
             File.WriteAllLines(Path.Combine(this.VbrDir, name), lines);
