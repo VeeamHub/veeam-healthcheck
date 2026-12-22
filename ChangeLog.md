@@ -13,7 +13,7 @@ checksums, and scan results.
 
 ## [Unreleased]
 
-## [3.2.0] - 2026-12-21
+## [3.2.0] - 2026-12-22
 
 ### Added
 
@@ -41,9 +41,6 @@ checksums, and scan results.
   organization and date from the page header.
 - The VBR User Roles table no longer shows a Description column. VBR does not expose a description for role
   assignments, so the column was always blank.
-- The `proxies` section of the JSON export uses new column names that match the values in each row:
-  `IsOnHost`, `NetBufferSize`, `MaxConcurrentJobs` and `IsHvOffload` are replaced by `FailoverToNetwork`,
-  `ChassisType`, `CachePath`, `CacheSize` and `IsDisabled`. Anything that reads those keys needs updating.
 
 ### Removed
 
@@ -52,6 +49,13 @@ checksums, and scan results.
 
 ### Fixed
 
+- JSON export: the `proxies` section had wrong column names in earlier releases, so most values sat under the name of
+  a different field. For example, `Type` held the task count and `Ram` held the proxy type. Every name now matches
+  its value. The HTML report was not affected. If you read this section from a script:
+  - `Type`, `Tasks`, `Cores`, `Ram` and `TransportMode` keep their names and now hold the right values.
+  - `IsOnHost`, `NetBufferSize`, `MaxConcurrentJobs` and `IsHvOffload` never held what they said. Their values are
+    now under `FailoverToNetwork`, `CachePath`, `CacheSize` and `IsDisabled`.
+  - `ChassisType` is a new name for the value that used to sit under `TransportMode`.
 - VBR report sections now follow the sidebar's order, so consecutive navigation links lead to consecutive report sections. ([#185](https://github.com/VeeamHub/veeam-healthcheck/issues/185))
 - Job sizes: a restore point with an unresolvable storage record no longer discards the job's readable
   on-disk or source sizes. Each failed storage lookup logs a WARNING naming the job and restore point. ([#199](https://github.com/VeeamHub/veeam-healthcheck/issues/199))
