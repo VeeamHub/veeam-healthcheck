@@ -28,6 +28,9 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkl
         /// <summary>Gets a value indicating whether the shares were listed without VMC.log.</summary>
         internal bool FromBackupsOnly { get; private set; }
 
+        /// <summary>Gets a value indicating whether the collection has share numbers from backups.</summary>
+        internal bool HasBackupNumbers { get; private set; }
+
         public NasSourceInfo()
         {
         }
@@ -39,7 +42,16 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkl
             try
             {
                 CCsvParser c = new();
-                var stats = c.GetNasShareStats().ToList();
+                List<CNasShareStats> stats = new();
+                try
+                {
+                    stats = c.GetNasShareStats().ToList();
+                }
+                catch (Exception ex)
+                {
+                    CGlobals.Logger.Warning("_NasShareStats.csv could not be read, so NAS sizes come from VMC.log only: " + ex.Message);
+                }
+
                 bool sharesMissing = stats.Any(x => string.IsNullOrWhiteSpace(x.ServerId));
                 Dictionary<string, CNasShareStats> byId = new(StringComparer.OrdinalIgnoreCase);
                 foreach (var stat in stats.Where(x => !string.IsNullOrWhiteSpace(x.ServerId)))
@@ -47,6 +59,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkl
                     byId[Key(stat.ServerId)] = stat;
                 }
 
+                this.HasBackupNumbers = byId.Count > 0;
                 HashSet<string> shown = new(StringComparer.OrdinalIgnoreCase);
                 bool vmcRows = false;
 
@@ -60,7 +73,11 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkl
 
                     vmcRows = true;
                     string id = Key(rec.FileShareID);
-                    shown.Add(id);
+                    if (!shown.Add(id) && id.Length > 0)
+                    {
+                        continue;
+                    }
+
                     byId.TryGetValue(id, out var stat);
                     bool backedUpAsServer = byId.ContainsKey(Key(rec.ParentServerID));
                     bool listIsWhole = byId.Count > 0 && !sharesMissing && !backedUpAsServer;
@@ -70,14 +87,16 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkl
 
                 foreach (var rec in c.GetDynamicNasObjectSize())
                 {
+                    vmcRows = true;
                     string id = Key(rec.ObjectStorageBucketID);
-                    byId.TryGetValue(id, out var stat);
-                    if (stat != null || Number(rec.TotalObjectsCount) > 0 || Number(rec.TotalObjectStorageSize) > 0)
+                    if (!shown.Add(id) && id.Length > 0)
                     {
-                        vmcRows = true;
-                        shown.Add(id);
-                        p.nasWorkloads.Add(this.Row("Object", stat, rec.TotalObjectStorageSize, rec.TotalObjectsCount, null, false));
+                        continue;
                     }
+
+                    byId.TryGetValue(id, out var stat);
+                    p.nasWorkloads.Add(this.Row(
+                        "Object", stat, rec.TotalObjectStorageSize, rec.TotalObjectsCount, null, id.Length > 0 && byId.Count > 0 && !sharesMissing));
                 }
 
                 // Without VMC.log and without one readable backup there is nothing to list; the caller shows the job summary.
@@ -94,6 +113,10 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkl
                     $"NAS shares: {p.nasWorkloads.Count} listed, {byId.Values.Count(x => x.Status == CNasShareStats.Complete)} with a completed backup, "
                     + $"{stats.Count(x => x.Status != CNasShareStats.Complete && x.Status != CNasShareStats.NoCompletedBackup)} unreadable, VMC.log data: {vmcRows}",
                     false);
+                foreach (string reason in stats.Where(x => x.Status != CNasShareStats.Complete).Select(x => x.Detail).Where(x => !string.IsNullOrWhiteSpace(x)).Distinct().Take(3))
+                {
+                    CGlobals.Logger.Info("NAS share size not read: " + reason, false);
+                }
             }
             catch (Exception e)
             {
@@ -116,7 +139,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkl
                 return new NasWorkloads
                 {
                     FileShareType = type,
-                    TotalShareSize = this.CalculateStorageString(stat.ProtectedSize),
+                    TotalShareSize = (bool.TryParse(stat.SizeIsMinimum, out bool minimum) && minimum ? "At least " : string.Empty)
+                        + this.CalculateStorageString(stat.ProtectedSize),
                     TotalFilesCount = Number(stat.FilesCount),
                     TotalFoldersCount = Number(stat.FoldersCount),
                 };

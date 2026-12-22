@@ -35,7 +35,7 @@
 - [x] **ISC-112.9**: The JSON export lists file shares in a `nasWorkloads` section whose headers name the values under them, and `protectedWorkloads` has no `NAS-` rows.
 - [x] **ISC-112.10**: `_NasShareStats.csv` has one row per share or bucket with the size and counts of its newest complete restore point, whatever order Veeam returns the points in, and a share that also has a backup copy is listed once.
 - [x] **ISC-112.11**: **Anti:** The NAS table never shows 0 for a share only because VMC.log says 0: it shows the last completed backup, or why there is no number.
-- [ ] **ISC-112.12**: Without VMC.log (remote backup server or appliance) the NAS table lists the shares that have a backup, and says that shares without one are not listed. With no readable backup it shows the job total.
+- [ ] **ISC-112.12**: Without VMC.log (remote backup server or appliance) the NAS table lists the shares that have a backup, and says that shares without one are not listed. With no readable backup it shows the job total. A size from a session that skipped files reads "At least".
 - [x] **ISC-112.13**: Losing one of a share's two sizes keeps the other, and a size that could not be read is blank in `_nasBackup.csv`, never 0.
 
 ## Test Strategy
@@ -64,6 +64,7 @@
 
 - **2026-12-22** - Share sizes come from restore points, not VMC.log (ISC-112.10, ISC-112.11). Measured on a lab host: after an interrupted backup VMC.log holds 0 for the share while its previous restore point holds the real size, and a share with a backup copy is counted twice. VMC.log is still what lists shares that have no backup.
 - **2026-12-22** - `Get-VBRUnstructuredBackupRestorePoint` returns the oldest point first on 13.x, so the points are sorted by `CreationTime` (ISC-112.10).
-- **2026-12-22** - A share protected by two jobs shows the larger size, because adding them could count the same files twice (ISC-112.10).
+- **2026-12-22** - A share protected by two jobs shows the newest completed backup, because adding them could count the same files twice (ISC-112.10).
+- **2026-12-22** - The restore point size is an internal Veeam lookup that failed on the remote appliance, so the last successful job session is the fallback: on a lab host its `ProcessedSize`, `TotalFiles` and `TotalFolders` equal the restore point's numbers. A session that skipped files gives "At least" (ISC-112.12).
 - **2026-12-22** - A share whose repository is gone leaves the job size blank when it is the job's only share. It was 0 (ISC-112.13).
 - **2026-12-22** - NAS rows left `protectedWorkloads` instead of adding columns to it: nothing in this repository reads that section, and its other rows are counts of workloads (ISC-112.9).

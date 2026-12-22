@@ -24,5 +24,11 @@ namespace VeeamHealthCheck.Functions.Reporting.DataTypes.NAS
         public string FoldersCount { get; set; }
 
         public string LastCompletedBackup { get; set; }
+
+        /// <summary>Gets or sets "True" when the size comes from a job session that skipped files.</summary>
+        public string SizeIsMinimum { get; set; }
+
+        /// <summary>Gets or sets why a row is unreadable, or where its numbers come from.</summary>
+        public string Detail { get; set; }
     }
 }

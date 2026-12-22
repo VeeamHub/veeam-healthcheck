@@ -733,7 +733,8 @@ namespace VeeamHealthCheck.Html.VBR
                         }
 
                         s += "</tbody></table>";
-                        s += "<p class=\"subtext\">Sizes and counts are from each share's last completed backup, where there is one."
+                        s += !n.HasBackupNumbers ? string.Empty
+                            : "<p class=\"subtext\">Sizes and counts are from each share's last completed backup, where there is one."
                             + (n.FromBackupsOnly ? " Shares without a backup are not listed: that needs a run on the backup server itself (VMC.log)." : string.Empty)
                             + "</p>";
                     }

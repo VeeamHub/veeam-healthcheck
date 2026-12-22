@@ -164,6 +164,31 @@ namespace VhcXTests.Functions.Reporting.Html.VBR.VbrTables
             Assert.Equal(5, workload.TotalFilesCount);
         }
 
+        [Fact]
+        public void NasTable_SizeFromASessionThatMissedFiles_IsShownAsALowerBound()
+        {
+            this.WriteCsv("_NasShareStats.csv", StatsHeader + ",SizeIsMinimum", "share-1,SMB,Complete,2097152,20,2,2026-01-05T00:00:00,True");
+
+            Assert.Equal($"At least {2.0:0.00} MB", Assert.Single(new NasSourceInfo().NasTable().nasWorkloads).TotalShareSize);
+        }
+
+        [Fact]
+        public void NasTable_ShareListedTwiceInVmcLog_IsShownOnce()
+        {
+            this.WriteCsv("_NasSharesize.csv", ShareHeader, "share-1,SMB,2048,4,2,", "share-1,SMB,2048,4,2,");
+
+            Assert.Single(new NasSourceInfo().NasTable().nasWorkloads);
+        }
+
+        [Fact]
+        public void NasTable_BucketWithoutABackup_SaysSo()
+        {
+            this.WriteCsv("_NasObjectSourceStorageSize.csv", "ObjectStorageBucketID,TotalObjectStorageSize,TotalObjectsCount", "bucket-2,0,0");
+            this.WriteCsv("_NasShareStats.csv", StatsHeader, "bucket-1,Object,Complete,4300,5,1,2026-01-05T00:00:00");
+
+            Assert.Equal("No backup found", new NasSourceInfo().NasTable().nasWorkloads[0].TotalShareSize);
+        }
+
         private void WriteCsv(string name, params string[] lines)
         {
             File.WriteAllLines(Path.Combine(this.VbrDir, name), lines);
