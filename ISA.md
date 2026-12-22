@@ -14,6 +14,8 @@ updated: 2026-12-07T16:25:12Z
 
 > **Status:** Seed-generated draft. Human-author review required before this ISA is treated as authoritative.
 > Run `Skill("ISA", "interview me on /Users/adam.congdon/code/veeam-healthcheck/ISA.md")` to deepen Vision, Principles, refine Criteria.
+>
+> **This ISA is two places until a release:** this file, plus the open changes in [`changes/unreleased/`](changes/README.md). New criteria, Test Strategy rows and Decisions go in the PR's own file there, never at the end of a section here, so PRs do not conflict (ISC-CHG.1 to ISC-CHG.3). The release stamp folds them in. Ticking or correcting a line already here is still done here.
 
 ## Problem
 

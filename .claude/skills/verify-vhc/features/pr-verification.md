@@ -73,7 +73,7 @@ Each is `pass`, `warn` (advisory), `fail` (turns the verdict to FAILED) or `info
 | `conventional-title` | warn | PR title is a Conventional Commit (uses `.github/scripts/VhcVersion.psm1`). Types decide the release version. |
 | `version-bump-type` | **fail** | `feat`, `!` or a `BREAKING CHANGE:` footer on a tooling-only diff would bump the product minor/major (repo CLAUDE.md, Versioning). Retype as `ci`/`test`/`docs`/`chore`. |
 | `fixes-keyword` | warn | `(#N)` shorthand or "issue #N" without `Fixes/Closes/Resolves #N` (repo CLAUDE.md, Commit / PR Convention). |
-| `changelog` | warn | User-visible product code changed (type not `refactor/test/ci/docs/chore/style/build`) but no line was added under `## [Unreleased]` in `ChangeLog.md`. |
+| `changelog` | warn | User-visible product code changed (type not `refactor/test/ci/docs/chore/style/build`) but no changelog entry was added in `changes/unreleased/` (`changes/README.md`). |
 | `generated-file` | warn | `docs/changelog.md` edited by hand; CI regenerates it. |
 | `csproj-version` | **fail** | A `<Version>`-class element changed in a csproj. Versions are computed from commits (ADR 0031); the local-build auto-bump must be reverted. |
 | `actions-pinned` | **fail** (warn if under 80% of this repo's refs are pinned) | An added `uses:` is not pinned to a 40-character SHA. |

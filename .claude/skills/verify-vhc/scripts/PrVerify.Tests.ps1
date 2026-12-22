@@ -285,7 +285,15 @@ Describe 'hygiene' {
         $h = Hyg -Title 'fix(nas): fix it' -Body 'Fixes #112' -Files @(@{ filename = 'docs/a.md'; status = 'modified' })
         Level $h 'fixes-keyword' | Should -Be 'pass'
     }
-    It 'warns when a fix touches product code and ChangeLog.md has no new [Unreleased] line' {
+    It 'accepts a change fragment as the changelog entry, but not one with an empty Changelog section' {
+        $x = @{ filename = 'vHC/HC_Reporting/Functions/Reporting/Html/X.cs'; status = 'modified' }
+        $f = @{ filename = 'changes/unreleased/900-x.md'; status = 'added' }
+        Mock -ModuleName PrVerify Get-FileAtRef { if ($Path -like 'changes/*') { "## Changelog`n`n### Fixed`n`n- x" } }
+        Level (Hyg -Title 'fix(report): a fix' -Files @($x, $f)) 'changelog' | Should -Be 'pass'
+        Mock -ModuleName PrVerify Get-FileAtRef { if ($Path -like 'changes/*') { "## Changelog`n`n## Decisions`n`n- x" } }
+        Level (Hyg -Title 'fix(report): a fix' -Files @($x, $f)) 'changelog' | Should -Be 'warn'
+    }
+    It 'warns when a fix touches product code and adds no changelog entry' {
         $h = Hyg -Title 'fix(report): a user-visible fix' -Files @(@{ filename = 'vHC/HC_Reporting/Functions/Reporting/Html/X.cs'; status = 'modified' })
         Level $h 'changelog' | Should -Be 'warn'
     }
