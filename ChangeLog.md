@@ -13,6 +13,8 @@ checksums, and scan results.
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-21
+
 ### Added
 
 - KPI cards: both HTML reports open with one row of headline numbers under the page header. VBR shows jobs, protected
@@ -50,6 +52,10 @@ checksums, and scan results.
 
 ### Fixed
 
+- VBR report sections now follow the sidebar's order, so consecutive navigation links lead to consecutive report sections. ([#185](https://github.com/VeeamHub/veeam-healthcheck/issues/185))
+- Job sizes: a restore point with an unresolvable storage record no longer discards the job's readable
+  on-disk or source sizes. Each failed storage lookup logs a WARNING naming the job and restore point. ([#199](https://github.com/VeeamHub/veeam-healthcheck/issues/199))
+- Job Info now lists plug-in jobs by type, including their target repository and enabled state, so its plug-in count matches Job Summary. ([#241](https://github.com/VeeamHub/veeam-healthcheck/issues/241))
 - Remote Auto detection now honors a successful VB365 module probe when dispatching collection. ([#235](https://github.com/VeeamHub/veeam-healthcheck/issues/235))
 - Remote Auto detection resolves PowerShell 7 from PATH and checks the local VBR PowerShell requirement when neither module loads, so a missing or outdated PowerShell installation produces the existing version error. ([#236](https://github.com/VeeamHub/veeam-healthcheck/issues/236))
 - Job sizes with `VHC_EXPERIMENTS` off: when an estate has a job type that runs the restore-point sweep (Backup
