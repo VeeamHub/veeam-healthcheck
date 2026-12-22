@@ -70,6 +70,7 @@ namespace VeeamHealthCheck.Functions.Collection
             { "malware_exclusions", CsvValidationSeverity.Info },
             { "NasFileData", CsvValidationSeverity.Info },
             { "NasSharesize", CsvValidationSeverity.Info },
+            { "NasShareStats", CsvValidationSeverity.Info },
             { "NasObjectSourceStorageSize", CsvValidationSeverity.Info }
         };
 

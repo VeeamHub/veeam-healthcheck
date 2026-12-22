@@ -19,10 +19,10 @@ public sealed class ImportCultureTests
 
         Assert.Contains("512.45", enUs);
         Assert.Contains("256.75", enUs);
-        Assert.Contains("1281.25 GB", enUs);
+        Assert.Contains("2560.00 GB", enUs);
         Assert.DoesNotContain("51245", deDe);
         Assert.DoesNotContain("25675", deDe);
-        Assert.DoesNotContain("128125", deDe);
+        Assert.DoesNotContain("256000", deDe);
         Assert.Equal(enUs, deDe);
     }
 

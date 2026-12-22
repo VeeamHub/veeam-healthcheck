@@ -585,6 +585,7 @@ namespace VeeamHealthCheck.Html.VBR
         {
             string s = this.form.SectionStartWithButtonNoTable("protectedworkloads", VbrLocalizationHelper.PlTitle, VbrLocalizationHelper.PlButton);
             string summary = this.sum.ProtectedWorkloads();
+            List<NasWorkloads> nasWorkloads = new();
             try
             {
                 this.df.ProtectedWorkloadsToXml();
@@ -652,38 +653,39 @@ namespace VeeamHealthCheck.Html.VBR
                     NasSourceInfo n = new();
 
                     cProtectedWorkloads.nasWorkloads = n.NasTable().nasWorkloads;
+                    nasWorkloads = cProtectedWorkloads.nasWorkloads;
 
                     s += "<h3>NAS Backups</h3>";
                     if (cProtectedWorkloads.nasWorkloads.Count() == 0)
                     {
-                        // VMC log data not available - check if NAS backup jobs exist as fallback
+                        // No share could be listed - check if NAS backup jobs exist as fallback
                         try
                         {
                             CCsvParser nasJobParser = new();
                             var nasJobs = nasJobParser.GetDynamicNasBackup()?.ToList();
                             if (nasJobs != null && nasJobs.Count > 0)
                             {
-                                this.log.Info($"VMC log data unavailable but {nasJobs.Count} NAS backup jobs found - showing job summary", false);
+                                this.log.Info($"No file share sizes available but {nasJobs.Count} NAS backup jobs found - showing job summary", false);
                                 double totalSourceGB = 0;
+                                int unknown = 0;
                                 foreach (var job in nasJobs)
                                 {
-                                    try
+                                    var dict = (IDictionary<string, object>)job;
+                                    string key = dict.Keys.FirstOrDefault(k => k.Equals("SourceGB", StringComparison.OrdinalIgnoreCase));
+                                    if (key != null && CsvNumber.TryParse(dict[key]?.ToString(), out double val))
                                     {
-                                        var dict = (IDictionary<string, object>)job;
-                                        object srcObj = null;
-                                        foreach (var key in dict.Keys)
-                                        {
-                                            if (key.Equals("SourceGB", StringComparison.OrdinalIgnoreCase))
-                                            { srcObj = dict[key]; break; }
-                                            if (key.Equals("OnDiskGB", StringComparison.OrdinalIgnoreCase))
-                                            { srcObj = dict[key]; break; }
-                                        }
-
-                                        if (srcObj != null && CsvNumber.TryParse(srcObj.ToString(), out double val))
-                                            totalSourceGB += val;
+                                        totalSourceGB += val;
                                     }
-                                    catch { }
+                                    else
+                                    {
+                                        unknown++;
+                                    }
                                 }
+
+                                // The on-disk size is a different number, so it never stands in for a missing source size.
+                                string totalSource = unknown == nasJobs.Count ? NasSourceInfo.NotReported
+                                    : unknown > 0 ? $"{totalSourceGB:0.00} GB ({unknown} of {nasJobs.Count} jobs not reported)"
+                                    : $"{totalSourceGB:0.00} GB";
 
                                 s += this.form.Table();
                                 s += "<thead><tr>";
@@ -693,9 +695,9 @@ namespace VeeamHealthCheck.Html.VBR
                                 s += this.form.TableBodyStart();
                                 s += "<tr>";
                                 s += this.form.TableData(nasJobs.Count.ToString(), string.Empty);
-                                s += this.form.TableData($"{totalSourceGB:0.00} GB", string.Empty);
+                                s += this.form.TableData(totalSource, string.Empty);
                                 s += "</tr></tbody></table>";
-                                s += "<p class=\"subtext\">Detailed file share statistics require local execution (VMC log access)</p>";
+                                s += "<p class=\"subtext\">The size of each file share could not be read from its backups, so only the job totals are shown.</p>";
                             }
                             else
                             {
@@ -725,12 +727,15 @@ namespace VeeamHealthCheck.Html.VBR
                             s += "<tr>";
                             s += this.form.TableData(load.FileShareType, string.Empty);
                             s += this.form.TableData(load.TotalShareSize, string.Empty);
-                            s += this.form.TableData(load.TotalFilesCount.ToString(), string.Empty);
-                            s += this.form.TableData(load.TotalFoldersCount.ToString(), string.Empty);
+                            s += this.form.TableData(load.TotalFilesCount?.ToString() ?? "N/A", string.Empty);
+                            s += this.form.TableData(load.TotalFoldersCount?.ToString() ?? "N/A", string.Empty);
                             s += "</tr>";
                         }
 
                         s += "</tbody></table>";
+                        s += "<p class=\"subtext\">Sizes and counts are from each share's last completed backup, where there is one."
+                            + (n.FromBackupsOnly ? " Shares without a backup are not listed: that needs a run on the backup server itself (VMC.log)." : string.Empty)
+                            + "</p>";
                     }
                 }
                 catch (Exception e)
@@ -828,20 +833,20 @@ namespace VeeamHealthCheck.Html.VBR
                     new List<string> { "PhysicalVMsProtected", physVmProtectedByPhys.ToString(), "N/A", "N/A", "N/A" },
                 };
 
-                // Add NAS & Entra if available
-                try
-                {
-                    CProtectedWorkloads cProtectedWorkloads = new();
-                    NasSourceInfo n = new();
-                    cProtectedWorkloads.nasWorkloads = n.NasTable().nasWorkloads;
-
-                    foreach (var load in cProtectedWorkloads.nasWorkloads)
+                // Sizes and file counts do not fit the headers above, so file shares have their own section.
+                SetSection(
+                    "nasWorkloads",
+                    new List<string> { "FileShareType", "TotalShareSize", "TotalFilesCount", "TotalFoldersCount" },
+                    nasWorkloads.Select(load => new List<string>
                     {
-                        rows.Add(new List<string> { $"NAS-{load.FileShareType}", load.TotalShareSize, load.TotalFilesCount.ToString(), load.TotalFoldersCount.ToString(), "N/A" });
-                    }
-                }
-                catch { }
+                        load.FileShareType,
+                        load.TotalShareSize,
+                        load.TotalFilesCount?.ToString() ?? "N/A",
+                        load.TotalFoldersCount?.ToString() ?? "N/A",
+                    }).ToList(),
+                    summary);
 
+                // Add Entra if available
                 try
                 {
                     CProtectedWorkloads cProtectedWorkloads = new();
