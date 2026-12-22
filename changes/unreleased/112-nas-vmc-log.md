@@ -35,7 +35,7 @@
 - [x] **ISC-112.9**: The JSON export lists file shares in a `nasWorkloads` section whose headers name the values under them, and `protectedWorkloads` has no `NAS-` rows.
 - [x] **ISC-112.10**: `_NasShareStats.csv` has one row per share or bucket with the size and counts of its newest complete restore point, whatever order Veeam returns the points in, and a share that also has a backup copy is listed once.
 - [x] **ISC-112.11**: **Anti:** The NAS table never shows 0 for a share only because VMC.log says 0: it shows the last completed backup, or why there is no number.
-- [ ] **ISC-112.12**: Without VMC.log (remote backup server or appliance) the NAS table lists the shares that have a backup, and says that shares without one are not listed. With no readable backup it shows the job total. A size from a session that skipped files reads "At least".
+- [x] **ISC-112.12**: Without VMC.log (remote backup server or appliance) the NAS table lists the shares that have a backup, and says that shares without one are not listed. With no readable backup it shows the job total. A size from a session that skipped files reads "At least", and the table says so when some backups could not be read.
 - [x] **ISC-112.13**: Losing one of a share's two sizes keeps the other, and a size that could not be read is blank in `_nasBackup.csv`, never 0.
 
 ## Test Strategy

@@ -222,6 +222,22 @@ public sealed class JobInfoNasSizeTests
         Assert.Contains("last completed backup", html);
     }
 
+    [Theory]
+    [InlineData(",,Unreadable,,,,", true)]
+    [InlineData("", false)]
+    public void RunFullVbrReport_SomeNasBackupsUnreadable_SaysTheListMayBeIncomplete(string marker, bool expected)
+    {
+        using var report = new GoldenVbrReport();
+        File.WriteAllText(
+            Path.Combine(report.Input, "_NasShareStats.csv"),
+            "ServerId,ShareType,Status,ProtectedSize,FilesCount,FoldersCount,LastCompletedBackup" + Environment.NewLine
+            + "share-1,SMB,Complete,2048,1,1,2026-01-05T00:00:00" + Environment.NewLine + marker + Environment.NewLine);
+
+        string html = WebUtility.HtmlDecode(report.Generate(scrub: false));
+
+        Assert.Equal(expected, html.Contains("Some backups could not be read, so shares may be missing."));
+    }
+
     private static readonly Regex NasTotalCell = new(
         "NAS Backup Jobs.*?<tr><td[^>]*>(?<count>\\d+)</td><td[^>]*>(?<total>[^<]*) GB</td></tr>",
         RegexOptions.CultureInvariant | RegexOptions.Singleline);

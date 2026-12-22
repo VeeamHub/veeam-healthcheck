@@ -31,6 +31,9 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkl
         /// <summary>Gets a value indicating whether the collection has share numbers from backups.</summary>
         internal bool HasBackupNumbers { get; private set; }
 
+        /// <summary>Gets a value indicating whether some backups could not be read, so shares may be missing.</summary>
+        internal bool SharesMissing { get; private set; }
+
         public NasSourceInfo()
         {
         }
@@ -60,6 +63,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkl
                 }
 
                 this.HasBackupNumbers = byId.Count > 0;
+                this.SharesMissing = sharesMissing;
                 HashSet<string> shown = new(StringComparer.OrdinalIgnoreCase);
                 bool vmcRows = false;
 
