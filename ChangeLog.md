@@ -13,6 +13,161 @@ checksums, and scan results.
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-22
+
+### Added
+
+- KPI cards: both HTML reports open with one row of headline numbers under the page header. VBR shows jobs, protected
+  workloads, session success over the report window, repositories and capacity, license use, and the security score
+  when compliance data exists. VB365 shows organizations, backup jobs, job-session success, protected users, license
+  use and repositories. The VBR license card adds up every license row. The VB365 Repositories card turns red when
+  any local repository is out of sync or invalid, the same rows the Local Repositories table highlights. A card with
+  no data shows N/A; scrubbed reports show the same numbers and no names.
+- `SECURITY.md`: how to report a vulnerability privately, what the tool reads and writes, how releases are
+  built, how to verify a download, and the known gaps.
+- VBR Locations: collection now reads the geographic Locations defined in Veeam Backup & Replication
+  (`Get-VBRLocation`, VBR 12.1 and later) and the managed servers, proxies, scale-out repositories, extents and
+  repositories assigned to each, and writes them to `_Locations.csv`. The Managed Servers, Proxies, SOBR, SOBR Extents and
+  Repositories tables each get a Location column when at least one of their rows has a location (a proxy with no
+  location of its own shows its host's), and a Locations section under Infrastructure lists every location and what is assigned to
+  it. Names are anonymized in scrubbed reports. Missing or unreadable location data leaves the column out and never
+  stops the report. Read-only.
+- Protected Workloads opens with license use by workload: used instances per type and, for VMs, the platform that uses
+  them (VMware, Hyper-V, Azure and so on). ([#183](https://github.com/VeeamHub/veeam-healthcheck/issues/183))
+- Protected Workloads lists each protected and unprotected workload by name.
+  ([#216](https://github.com/VeeamHub/veeam-healthcheck/issues/216))
+- Workloads on platforms without a table of their own (cloud VMs, Nutanix AHV, Proxmox) are counted in Protected
+  Workloads.
+
+### Changed
+
+- The VB365 HTML report now uses the same layout as the VBR report: sidebar navigation, page header, collapsible
+  section cards, the Expand / Collapse All toolbar button and footer. Job Statistics, Processing Statistics and Job
+  Sessions start collapsed. PDF and PowerPoint exports open every collapsed card, and the PowerPoint cover reads the
+  organization and date from the page header.
+- The VBR User Roles table no longer shows a Description column. VBR does not expose a description for role
+  assignments, so the column was always blank.
+- JSON export: file shares have their own section, `nasWorkloads`, with `FileShareType`, `TotalShareSize`,
+  `TotalFilesCount` and `TotalFoldersCount`. They were `NAS-` rows in `protectedWorkloads`, with the size under `Total`
+  and the file count under `Protected`.
+
+### Removed
+
+- The release package no longer ships the developer validation harness (`vHC-VbrConfig\Validation`) or the
+  module's Pester test files.
+
+### Fixed
+
+- JSON export: the `proxies` section had wrong column names in earlier releases, so most values sat under the name of
+  a different field. For example, `Type` held the task count and `Ram` held the proxy type. Every name now matches
+  its value. The HTML report was not affected. If you read this section from a script:
+  - `Type`, `Tasks`, `Cores`, `Ram` and `TransportMode` keep their names and now hold the right values.
+  - `IsOnHost`, `NetBufferSize`, `MaxConcurrentJobs` and `IsHvOffload` never held what they said. Their values are
+    now under `FailoverToNetwork`, `CachePath`, `CacheSize` and `IsDisabled`.
+  - `ChassisType` is a new name for the value that used to sit under `TransportMode`.
+- VBR report sections now follow the sidebar's order, so consecutive navigation links lead to consecutive report sections. ([#185](https://github.com/VeeamHub/veeam-healthcheck/issues/185))
+- Job sizes: a restore point with an unresolvable storage record no longer discards the job's readable
+  on-disk or source sizes. Each failed storage lookup logs a WARNING naming the job and restore point. ([#199](https://github.com/VeeamHub/veeam-healthcheck/issues/199))
+- Job Info now lists plug-in jobs by type, including their target repository and enabled state, so its plug-in count matches Job Summary. ([#241](https://github.com/VeeamHub/veeam-healthcheck/issues/241))
+- Remote Auto detection now honors a successful VB365 module probe when dispatching collection. ([#235](https://github.com/VeeamHub/veeam-healthcheck/issues/235))
+- Remote Auto detection resolves PowerShell 7 from PATH and checks the local VBR PowerShell requirement when neither module loads, so a missing or outdated PowerShell installation produces the existing version error. ([#236](https://github.com/VeeamHub/veeam-healthcheck/issues/236))
+- Job sizes with `VHC_EXPERIMENTS` off: when an estate has a job type that runs the restore-point sweep (Backup
+  Copy, NAS, plug-ins), a chain that resolved to a job already matched another way was still left out of that
+  job's on-disk and source size, with nothing in the report saying so. It is now counted in the job; it is only
+  set aside with `VHC_EXPERIMENTS` on, where Orphaned & Superseded Backups shows it. The console, the Jobs section
+  and the JSON export (`UncountedRestorePoints`) now say how many restore-point chains no job counts and their
+  source size, or say plainly that this was not evaluated. ([#334](https://github.com/VeeamHub/veeam-healthcheck/issues/334))
+- Remote VBR runs: the MFA preflight failed against a Linux VBR appliance with a domain account (`user@domain`),
+  logging `NTLM authentication is not supported on Linux`, and the run stopped before collecting anything. The
+  preflight now connects with a credential object, the same way collection does. ([#332](https://github.com/VeeamHub/veeam-healthcheck/issues/332))
+- NAS jobs: when one NAS listing failed (for example `Unable to get path commander.`), the NAS backup jobs and
+  NAS backup copy jobs were both missing from the report and the log showed an ERROR. Each listing now fails on
+  its own with a WARNING naming the cmdlet, and the other NAS data is still collected. When only the sizes could
+  not be read, every NAS job is still listed with its sizes left empty in `_nasBackup.csv` (the report shows
+  them as 0, as it already does for a job whose repository is gone). `Get-VBRNASBackupCopyJob` is still used wherever it
+  exists, and its obsolete-cmdlet warning is ignored. Where only `Get-VBRUnstructuredBackupCopyJob` exists (Veeam
+  PowerShell 12.1 and later), `_nasBCJ.csv` still counts NAS backup copies only: object storage backup copy jobs are
+  left out by the source job's type, and a copy whose source cannot be resolved is kept with a WARNING naming the job.
+- Tape Jobs table: on VBR 13.x, a file-to-tape job listed first made Incremental Enabled show a file share path or
+  `Veeam.Backup.Core.CBackupJob`, and an object-to-tape job listed first shifted every column and blanked the job names.
+  `_TapeJobs.csv` now always has the same columns in the order the report reads them; file-to-tape and object-to-tape
+  jobs show a blank Incremental Enabled.
+- Job backup data size and source size include restore points for objects removed from the job again (for
+  example, a VM taken out of a job whose older restore points are still on disk), as in 3.0.1.193. 3.1.0 left
+  them out to list them in the Orphaned & Superseded Backups section, which is hidden by default. That split,
+  and the full restore point scan it forced on every run, now happen only when `VHC_EXPERIMENTS` is set.
+- Job backup data size counts each backup file once. Jobs that don't use per-machine backup files store many VMs
+  in one file, and its size was added once per VM, so those jobs showed far more data on disk than the repository
+  holds. With `VHC_EXPERIMENTS`, the Orphaned & Superseded Backups sizes split a shared file across the VMs in it,
+  and leave out files a job still uses ([#315](https://github.com/VeeamHub/veeam-healthcheck/issues/315)).
+- Importing CSVs with `/import` now produces only the report for the product the files came from. A VB365
+  import no longer also writes an empty VBR report, and a VBR import no longer writes a VB365 report.
+- A complete VB365 export is no longer reported as missing a critical file (`LocalRepositories.csv`).
+- VB365 report: Jobs rows after a job with no organization are no longer dropped, unscheduled jobs get their
+  warning shading, the license row renders when 0 licenses are assigned, Controllers rows with a short OS string
+  are no longer dropped, repository and object storage free-space shading now applies, and expired
+  certificates on the Security table are flagged.
+- VB365 report: tooltips on the Organizations and Object Storage tables that were missing are back.
+- PowerPoint export now carries every table row and uses the report's visible section headings as slide
+  titles.
+- `/pdf` no longer crashes the process (exit code 134) when the PDF engine is unavailable, such as off
+  Windows.
+- A PDF export failure no longer stops the PowerPoint export, and a PowerPoint failure no longer skips
+  opening the report. Each failed format is logged as an error, and the HTML report is still reported as
+  written.
+- A second PDF export in the same session (for example, running two reports from the GUI) no longer hangs
+  for five minutes. The PDF engine can only be started once per process, so it is now shared.
+- CSV files are no longer left locked after they are read.
+- Remote VBR runs now report the configuration database type (MS SQL or PostgreSQL) instead of "Unknown",
+  read from the VBR REST API.
+- VB365 collection now records the real free-space percentage for local repositories instead of 0.00 %.
+- Scrubbed reports now anonymize the CDP proxy cache path.
+- Anonymized job session reports (`vHC-AnonymousReport/JobSessionReports/`) no longer show the real job name in their heading. The heading now carries the same token as the file name, per-machine child rows are scrubbed from their real name, and each file goes through the same final scrub pass as the main report.
+- Scrubbed reports no longer keep real names that start like a scrub token (for example a job named `Job_Nightly` or a server named `Server_01`). Only tokens the scrubber issued itself pass through unchanged.
+- Collection no longer loses `_nasBackup.csv`, `_nasBCJ.csv` or the restore-point sizing sweep when a job or backup references a repository that was deleted ("Unable to find repository id"). The broken object is skipped with a warning and everything else is collected; the skipped objects are listed in `_BrokenRepositoryReferences.csv`. The restore-point sweep also skips any single backup it cannot read (for example an encrypted or plug-in backup) with a warning instead of failing as a whole, `_nasBackup.csv` always carries its size columns, and Job Info shows 0 instead of failing when a CSV lacks them.
+- Job Info no longer stops rendering when a NAS backup job has no matching row in `_nasBackup.csv`; the later job sections and the Tape and Entra tables now appear.
+- Job Info reads NAS on-disk and source sizes in the machine's own number format, so on a machine that uses a comma for decimals (for example German or French) `256,75` shows as 256.75 GB instead of 25675; a `_nasBackup.csv` with `.` decimals still reads correctly there.
+- Sizes and durations read correctly from CSVs collected on a machine that uses a decimal comma (for example German or French), including with `/import` on another machine. Job on-disk sizes, NAS sizes and totals, the security compliance scan duration and VB365 repository free-space highlights no longer come out many times too large or as 0, and Server Sizing warnings (cores, RAM, suggested tasks) are the same as for a decimal-point collection.
+- VB365: the license and certificate expiry dates are now collected as `yyyy-MM-dd`, so their highlight no longer depends on the date format of the machine that collected the data or built the report. A date that can't be read is shown without a highlight instead of as expired; CSVs from older builds still parse. ([#318](https://github.com/VeeamHub/veeam-healthcheck/issues/318))
+- The NAS table reads the VMC.log line prefix that VBR 12 and 13 write. Before, the share and object storage IDs were
+  lost, child shares were never matched to their file server, and the CSV columns came out in a random order.
+  ([#112](https://github.com/VeeamHub/veeam-healthcheck/issues/112))
+- Object storage sizes and object counts in the NAS table are matched by column name. Earlier releases read them by
+  position, so they could show the wrong numbers or drop the whole table.
+- NAS sizes under 1 MB are shown in KB correctly. They were bytes labelled as KB.
+- The NAS table no longer shows 0 for a share whose last backup was interrupted. VMC.log reports 0 in that case, and counts
+  a share again for each backup copy, so sizes and counts now come from each share's last completed backup. A share without
+  one says "No completed backup", "No backup found" or "Not reported".
+- File shares are listed with their sizes when the backup server is remote or a Linux appliance. VMC.log cannot be read
+  there, so only a job total was shown before.
+- The NAS job source size is read from the newest completed restore point. It was read from the oldest one.
+- The NAS job total shown when no share can be listed adds up source sizes. It was adding up on-disk sizes.
+- A platform whose inventory could not be read shows "Not collected" in Protected Workloads, not 0 workloads.
+- An agent backup that exposes only restore points no longer drops out of the protected count when another agent backup
+  exposes more.
+- A VM whose only backup is a backup copy counts as protected.
+- "Vi Protected as Physical" matches whole machine names. `XDC011` no longer counts as `DC01`.
+- Managed Servers no longer counts the VMs of `esx10` on `esx1`.
+- The Protected Workloads card counts a VMware VM and a Hyper-V VM with the same name as two, like the table.
+- Every Entra ID tenant and Entra job is listed. Two or more showed as `System.Object[]`.
+
+### Security
+
+- Release zips now carry a signed build-provenance attestation. Verify one with
+  `gh attestation verify <zip> --repo VeeamHub/veeam-healthcheck`.
+- The HTML report no longer loads the Inter font from Google Fonts, so opening a report makes no network
+  request.
+- Manual releases can no longer skip the VirusTotal scan, and a scan that is not clean now blocks the release.
+- Passwords for remote and credentialed runs (`/remote`, `/host=`, `/savecreds`, `/credfile=`) are no longer
+  passed to PowerShell on the command line, where other local processes and process-creation auditing
+  (event 4688, Sysmon) could read them. They now reach the collector through its environment, and the
+  collector clears them once read. The `-Password` and `-PasswordBase64` script parameters still work for
+  manual runs.
+
+
+
+- Orphaned & Superseded Backups (experimental): a chain is no longer called Orphaned while a sibling chain under the same parent backup was written within the active-chain window; Superseded groups (removed objects, suppressed matches) still being written are reported as still being written instead of reclaimable; and jobs that mix an explicit VM with a host, folder, tag, cluster or protection-group entry no longer have the VMs inside that container flagged as removed.
+
 ## [3.1.0] - 2026-10-16
 
 ### Added
@@ -612,7 +767,8 @@ v12 updates
 
 - Suppressed errors caused by certain job types that were not configured in an environment.
 
-[Unreleased]: https://github.com/VeeamHub/veeam-healthcheck/compare/v3.0.1.193...dev
+[Unreleased]: https://github.com/VeeamHub/veeam-healthcheck/compare/v3.1.0.279...dev
+[3.1.0]: https://github.com/VeeamHub/veeam-healthcheck/compare/v3.0.1.193...v3.1.0.279
 [3.0.1.193]: https://github.com/VeeamHub/veeam-healthcheck/compare/v3.0.1.178...v3.0.1.193
 [3.0.1.178]: https://github.com/VeeamHub/veeam-healthcheck/compare/v3.0.1.169...v3.0.1.178
 [3.0.1.169]: https://github.com/VeeamHub/veeam-healthcheck/compare/v3.0.1.163...v3.0.1.169

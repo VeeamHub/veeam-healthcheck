@@ -55,14 +55,13 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.GeneralSetting
                     {
                         s += "<tr>";
 
-                        var row = (IDictionary<string, object>)item;
-                        string enabled = row.TryGetValue("enabled", out var en) ? (string)(en ?? "") : "";
-                        string smtpServer = row.TryGetValue("smtpserver", out var sv) ? (string)(sv ?? "") : "";
-                        string sender = row.TryGetValue("sender", out var sn) ? (string)(sn ?? "") : "";
-                        string recipient = row.TryGetValue("recipient", out var rc) ? (string)(rc ?? "") : "";
-                        string notifySuccess = row.TryGetValue("notifyonsuccess", out var ns) ? (string)(ns ?? "") : "";
-                        string notifyWarning = row.TryGetValue("notifyonwarning", out var nw) ? (string)(nw ?? "") : "";
-                        string notifyFailure = row.TryGetValue("notifyonfailure", out var nf) ? (string)(nf ?? "") : "";
+                        string enabled = (string)item.enabled;
+                        string smtpServer = (string)item.smtpserver;
+                        string sender = (string)item.sender;
+                        string recipient = (string)item.recipient;
+                        string notifySuccess = (string)item.notifyonsuccess;
+                        string notifyWarning = (string)item.notifyonwarning;
+                        string notifyFailure = (string)item.notifyonfailure;
 
                         if (scrub)
                         {

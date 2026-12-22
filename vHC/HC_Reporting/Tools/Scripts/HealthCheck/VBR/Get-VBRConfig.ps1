@@ -7,6 +7,9 @@
 .Notes
     Version: 1.0.0
     Part of the vHC VBR Config refactor - see docs/plans/2026-02-21-vbr-config-refactor.md
+    Credentials: vHC passes the password in the VHC_CRED_PASSWORD environment variable, which this
+    script reads once at startup and removes from its environment, so it is never on a command line.
+    -Password / -PasswordBase64 remain for manual runs and take precedence over the variable.
 .EXAMPLE
     Get-VBRConfig.ps1 -VBRServer myserver -VBRVersion 12
     Get-VBRConfig.ps1 -VBRServer myserver -VBRVersion 13 -User admin -PasswordBase64 <base64>
@@ -21,7 +24,8 @@ param(
     [Parameter(Mandatory = $false)]
     [string]$User = "",
 
-    # Plain-text password for manual CLI invocations. The C# invoker exclusively uses $PasswordBase64.
+    # Plain-text password for manual CLI invocations. The vHC invoker does not use it (or
+    # $PasswordBase64): it supplies the password through the VHC_CRED_PASSWORD environment variable.
     # When both are provided, $PasswordBase64 takes precedence.
     [Parameter(Mandatory = $false)]
     [string]$Password = "",
@@ -42,8 +46,24 @@ param(
     [string]$LogPath = "C:\temp\vHC\Original\Log",
 
     [Parameter(Mandatory = $false)]
-    [switch]$RescanHosts
+    [switch]$RescanHosts,
+
+    # Experimental Orphaned & Superseded Backups collection (VHC_EXPERIMENTS on the
+    # C# side, which passes this switch). Off: job sizing follows the allowlist gate
+    # with no StaleObject partition, and the orphaned/superseded collector does not run.
+    [Parameter(Mandatory = $false)]
+    [switch]$Experiments
 )
+
+# vHC hands the password over in the VHC_CRED_PASSWORD environment variable (never on the command
+# line, where other processes and process-creation auditing could read it). Read it once and remove
+# it from this process's environment immediately, before anything else can inherit it.
+function Get-VhcCredentialPasswordFromEnvironment {
+    $value = [Environment]::GetEnvironmentVariable('VHC_CRED_PASSWORD', 'Process')
+    [Environment]::SetEnvironmentVariable('VHC_CRED_PASSWORD', $null, 'Process')
+    return $value
+}
+$envPassword = Get-VhcCredentialPasswordFromEnvironment
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -151,10 +171,12 @@ try { Disconnect-VBRServer -ErrorAction SilentlyContinue } catch {}
 
 $useCreds = (-not [string]::IsNullOrWhiteSpace($User) -and
             (-not [string]::IsNullOrWhiteSpace($PasswordBase64) -or
-             -not [string]::IsNullOrWhiteSpace($Password)))
+             -not [string]::IsNullOrWhiteSpace($Password) -or
+             -not [string]::IsNullOrEmpty($envPassword)))
 
 # Wrap Connect -> Collectors -> Disconnect in try/finally so Disconnect always runs,
 # even if a prerequisite collector aborts the run early.
+$credential = $null
 try {
     Write-StartupLog "Connecting to VBR server '$VBRServer' (useCreds=$useCreds)..."
     # -ForceAcceptTlsCertificate only exists on VBR v13+; passing it on v12 throws
@@ -166,8 +188,10 @@ try {
         if (-not [string]::IsNullOrWhiteSpace($PasswordBase64)) {
             $passwordBytes = [System.Convert]::FromBase64String($PasswordBase64)
             $plainPassword = [System.Text.Encoding]::UTF8.GetString($passwordBytes)
-        } else {
+        } elseif (-not [string]::IsNullOrWhiteSpace($Password)) {
             $plainPassword = $Password
+        } else {
+            $plainPassword = $envPassword
         }
         $securePassword = ConvertTo-SecureString -String $plainPassword -AsPlainText -Force
         $credential     = New-Object System.Management.Automation.PSCredential($User, $securePassword)
@@ -281,7 +305,7 @@ $collectorResults.Add((Invoke-VhcCollector -Name 'SessionReport' -Action {
 # ---------------------------------------------------------------------------
 # Task 7: Job collectors (require $RepositoryDetails from Task 6)
 $jobsResult = Invoke-VhcCollector -Name 'Jobs' -Action {
-    Get-VhcJob -RepositoryDetails $RepositoryDetails -VBRVersion $VBRVersion -JobDiscovery $jobDiscoveryResult.Output
+    Get-VhcJob -RepositoryDetails $RepositoryDetails -VBRVersion $VBRVersion -JobDiscovery $jobDiscoveryResult.Output -Experiments:$Experiments
 }
 $collectorResults.Add($jobsResult)
 # ---------------------------------------------------------------------------
@@ -306,15 +330,23 @@ if ([int]::TryParse([string]$config.Thresholds.OrphanedActiveChainWindowDays, [r
     $orphanedWindowDays -ge 0 -and $orphanedWindowDays -le 3650) {
     $orphanedWindowParams.ActiveChainWindowDays = $orphanedWindowDays
 }
-$collectorResults.Add((Invoke-VhcCollector -Name 'OrphanedSupersededBackups' -Action {
-    Get-VhcOrphanedSupersededBackups -RepositoryDetails $RepositoryDetails -OrphanedSupersededCache $jobsResult.Output @orphanedWindowParams
-}))
+if ($Experiments) {
+    $collectorResults.Add((Invoke-VhcCollector -Name 'OrphanedSupersededBackups' -Action {
+        Get-VhcOrphanedSupersededBackups -RepositoryDetails $RepositoryDetails -OrphanedSupersededCache $jobsResult.Output @orphanedWindowParams
+    }))
+} else {
+    # Benched without -Experiments: neither _orphanedSupersededBackups.csv nor
+    # _orphanedSupersededBackupsMeta.csv is written, and Get-VhcJob did not build
+    # the StaleObject data this collector reports from.
+    Write-LogFile "Orphaned/Superseded backups collection skipped (experimental, not enabled)." -LogLevel "INFO"
+}
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
 # Task 9: WAN accelerators and license (spec positions 17 & 18 - after Jobs, before Malware)
 $collectorResults.Add((Invoke-VhcCollector -Name 'WanAccelerator' -Action { Get-VhcWanAccelerator }))
 $collectorResults.Add((Invoke-VhcCollector -Name 'License'        -Action { Get-VhcLicense }))
+$collectorResults.Add((Invoke-VhcCollector -Name 'Location'       -Action { Get-VhcLocation }))
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------
@@ -327,7 +359,14 @@ $collectorResults.Add((Invoke-VhcCollector -Name 'ProtectedWorkloads' -Action { 
 # ---------------------------------------------------------------------------
 
 # VbrInfo runs last - reads many registry paths that must not block earlier collectors
-$collectorResults.Add((Invoke-VhcCollector -Name 'VbrInfo' -Action { Get-VhcVbrInfo -VBRVersion $VBRVersion -RemoteExecution $RemoteExecution.IsPresent }))
+$collectorResults.Add((Invoke-VhcCollector -Name 'VbrInfo' -Action { Get-VhcVbrInfo -VBRVersion $VBRVersion -RemoteExecution $RemoteExecution.IsPresent -Server $VBRServer -Credential $credential }))
+# ---------------------------------------------------------------------------
+
+# ---------------------------------------------------------------------------
+# Objects the collectors skipped because they reference a repository that no longer
+# exists. Runs after every collector so it sees all of them; writes
+# _BrokenRepositoryReferences.csv only when there is something to report.
+$collectorResults.Add((Invoke-VhcCollector -Name 'BrokenRepositoryReferences' -Action { Export-VhcBrokenRepositoryReferences }))
 # ---------------------------------------------------------------------------
 
 # ---------------------------------------------------------------------------

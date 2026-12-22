@@ -48,18 +48,10 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.Repositories
                 {
                     foreach (var item in data)
                     {
-                        // Cast to IDictionary<string,object> + TryGetValue so a row missing a
-                        // column (CsvHelper FastDynamicObject quirk on header-only / partial
-                        // CSVs) does not throw RuntimeBinderException. Matches the safe
-                        // pattern in CUserRolesTable.
-                        var row = (IDictionary<string, object>)item;
-                        string Get(string key) =>
-                            row.TryGetValue(key, out var v) ? (string)(v ?? "") : "";
-
                         s += "<tr>";
 
-                        string name = Get("Name");
-                        string account = Get("Account");
+                        string name = (string)item.name;
+                        string account = (string)item.account;
                         if (scrub)
                         {
                             name = CGlobals.Scrubber.ScrubItem(name, ScrubItemType.Item);
@@ -67,14 +59,14 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.Repositories
                         }
 
                         s += this.form.TableDataLeftAligned(name, string.Empty);
-                        s += this.form.TableData(Get("Type"), string.Empty);
-                        s += this.form.TableData(Get("Bucket"), string.Empty);
-                        s += this.form.TableData(Get("Folder"), string.Empty);
-                        s += this.form.TableData(Get("Region"), string.Empty);
-                        s += this.form.TableData(Get("Endpoint"), string.Empty);
+                        s += this.form.TableData((string)item.type, string.Empty);
+                        s += this.form.TableData((string)item.bucket, string.Empty);
+                        s += this.form.TableData((string)item.folder, string.Empty);
+                        s += this.form.TableData((string)item.region, string.Empty);
+                        s += this.form.TableData((string)item.endpoint, string.Empty);
                         s += this.form.TableData(account, string.Empty);
-                        s += this.form.TableData(Get("ConnectionType"), string.Empty);
-                        s += this.form.TableData(Get("Gateway"), string.Empty);
+                        s += this.form.TableData((string)item.connectiontype, string.Empty);
+                        s += this.form.TableData((string)item.gateway, string.Empty);
 
                         s += "</tr>";
                     }

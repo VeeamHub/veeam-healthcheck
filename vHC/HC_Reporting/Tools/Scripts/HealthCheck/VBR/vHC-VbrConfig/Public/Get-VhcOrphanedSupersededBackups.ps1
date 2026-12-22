@@ -47,28 +47,6 @@ function Get-VhcOrphanedSupersededBackups {
     $message = "Collecting orphaned and superseded backups..."
     Write-LogFile $message
 
-    # Isolates one restore point's GetStorage() failure to just that point's
-    # contribution to the average/sum below, instead of the whole ObjectId
-    # group: .ApproxSize (what this used to read) is a plain property that
-    # can't throw, but GetStorage().Stats.BackupSize can, and this call sits
-    # inside the per-candidate try/catch a few lines down - an unguarded
-    # throw there discards every ObjectId row in the group, not just the
-    # one point that couldn't be read. Unresolvable storage metadata is
-    # exactly the risk profile "orphaned" implies, so this needs the same
-    # "one bad point shouldn't take down its siblings" treatment the null-
-    # ObjectId guard elsewhere in this function already gets. Returns $null
-    # (excluded below) rather than 0, which would silently understate both
-    # the average and the total.
-    function script:Get-VhciBackupSizeOrNull {
-        param($RestorePoint)
-        try {
-            return $RestorePoint.GetStorage().Stats.BackupSize
-        } catch {
-            Write-LogFile "Could not read backup size for restore point '$($RestorePoint.Name)' (ObjectId $($RestorePoint.ObjectId)): $($_.Exception.Message)" -LogLevel "WARNING"
-            return $null
-        }
-    }
-
     # One pass over a candidate's restore points: converts each usable
     # CreationTimeUtc to UTC exactly once (Kind=Local is converted, Utc and
     # Unspecified are taken as UTC) and tracks the newest usable instant.
@@ -126,33 +104,55 @@ function Get-VhcOrphanedSupersededBackups {
             Write-LogFile "Global restore-point sweep did not run for this environment - Orphaned Backup detection not evaluated." -LogLevel "INFO"
         }
 
-        # Pre-pass (#221): recency is judged per PARENT backup, not per
-        # candidate. With per-VM chains each VM is its own candidate and
-        # BackupId, so a live job writing VM-A and VM-B daily would otherwise
-        # still leave VM-C (removed long ago, same job) looking Orphaned.
-        # The parent is keyed on GetParentOrThis().Id, falling back to the
-        # candidate's own BackupId when the parent Id is unavailable.
+        # Pre-pass (#221): recency of an Unresolved candidate is judged per
+        # PARENT backup, not per candidate. With per-VM chains each VM is its
+        # own candidate and BackupId, so a live job writing VM-A and VM-B
+        # daily would otherwise still leave VM-C (removed long ago, same job)
+        # looking Orphaned. The parent is keyed on GetParentOrThis().Id,
+        # falling back to the candidate's own BackupId when the parent Id is
+        # unavailable.
+        #
+        # The parent's newest point comes from EVERY chain under it that the
+        # sweep saw (R3): other candidates of any Reason, and groups a tier
+        # already placed on a job (Cache.ResolvedGroups). A sibling chain that
+        # resolved to a live job and was written today keeps an old Unresolved
+        # chain out of Orphaned, as the #278 text promises.
         $Candidates  = @($Cache.CandidateGroups)
         $Scans       = [object[]]::new($Candidates.Count)
         $CandidateParentKeys = [string[]]::new($Candidates.Count)
+        # Each candidate's GetBackup() is read once, here, and reused by the
+        # share pre-pass and the main loop below.
+        $CandidateBackups = [object[]]::new($Candidates.Count)
         $ParentState = @{}
+        $ActiveEdgeUtc = $CollectionTimeUtc.AddDays(-$ActiveChainWindowDays)
+        $HasUnresolvedCandidate = $false
+
+        function script:Get-VhciParentKey {
+            param($Point, [string]$Fallback, $Backup = $null)
+            $PointBackup = $Backup
+            if ($null -eq $PointBackup) {
+                try { $PointBackup = $Point.GetBackup() } catch { $PointBackup = $null }
+            }
+            if ($null -eq $PointBackup) { return $null }
+            $PointParent = $null
+            try { $PointParent = $PointBackup.GetParentOrThis() } catch { $PointParent = $PointBackup }
+            if ($null -eq $PointParent) { $PointParent = $PointBackup }
+            $PointParentId = $null
+            try { $PointParentId = $PointParent.Id } catch { $PointParentId = $null }
+            if ($PointParentId) { return "parent:$PointParentId" }
+            if ($Point.BackupId) { return "backup:$($Point.BackupId)" }
+            return $Fallback
+        }
+
         for ($i = 0; $i -lt $Candidates.Count; $i++) {
             $Points = @($Candidates[$i].RestorePoints)
             if ($Points.Count -eq 0) { continue }
             $Scans[$i] = script:Get-VhciPointTimeScan -Points $Points
-            if ($Candidates[$i].Reason -ne 'Unresolved') { continue }
+            try { $CandidateBackups[$i] = $Points[0].GetBackup() } catch { $CandidateBackups[$i] = $null }
+            if ($Candidates[$i].Reason -eq 'Unresolved') { $HasUnresolvedCandidate = $true }
 
-            $PreBackup = $null
-            try { $PreBackup = $Points[0].GetBackup() } catch { $PreBackup = $null }
-            if ($null -eq $PreBackup) { continue }
-            $PreParent = $null
-            try { $PreParent = $PreBackup.GetParentOrThis() } catch { $PreParent = $PreBackup }
-            if ($null -eq $PreParent) { $PreParent = $PreBackup }
-            $ParentId = $null
-            try { $ParentId = $PreParent.Id } catch { $ParentId = $null }
-            $Key = if ($ParentId) { "parent:$ParentId" }
-                   elseif ($Points[0].BackupId) { "backup:$($Points[0].BackupId)" }
-                   else { "candidate:$i" }
+            $Key = script:Get-VhciParentKey -Point $Points[0] -Backup $CandidateBackups[$i] -Fallback "candidate:$i"
+            if ($null -eq $Key) { continue }
             $CandidateParentKeys[$i] = $Key
 
             if (-not $ParentState.ContainsKey($Key)) {
@@ -165,15 +165,99 @@ function Get-VhcOrphanedSupersededBackups {
             }
         }
 
+        # Resolved sibling chains only matter to a parent an Unresolved
+        # candidate belongs to, and only when they could change the verdict
+        # (inside the window, or with an unusable timestamp). Skipping the
+        # rest keeps the extra GetBackup()/GetParentOrThis() calls to the
+        # groups that can matter; a run with no Unresolved candidate pays none.
+        $ResolvedGroups = if ($Cache.PSObject.Properties['ResolvedGroups']) { @($Cache.ResolvedGroups) } else { @() }
+        if ($HasUnresolvedCandidate) {
+            $UnresolvedKeys = [System.Collections.Generic.HashSet[string]]::new()
+            for ($i = 0; $i -lt $Candidates.Count; $i++) {
+                if ($Candidates[$i].Reason -eq 'Unresolved' -and $CandidateParentKeys[$i]) { [void]$UnresolvedKeys.Add($CandidateParentKeys[$i]) }
+            }
+            foreach ($GroupPoints in $ResolvedGroups) {
+                $GroupPoints = @($GroupPoints)
+                if ($GroupPoints.Count -eq 0) { continue }
+                $GroupScan = script:Get-VhciPointTimeScan -Points $GroupPoints
+                if (-not $GroupScan.HasUnusable -and $null -ne $GroupScan.Newest -and $GroupScan.Newest -le $ActiveEdgeUtc) { continue }
+                $Key = script:Get-VhciParentKey -Point $GroupPoints[0] -Fallback $null
+                if ($null -eq $Key -or -not $UnresolvedKeys.Contains($Key)) { continue }
+                $State = $ParentState[$Key]
+                if ($GroupScan.HasUnusable) { $State.HasUnusable = $true }
+                if ($null -ne $GroupScan.Newest -and ($null -eq $State.Newest -or $GroupScan.Newest -gt $State.Newest)) {
+                    $State.Newest = $GroupScan.Newest
+                }
+            }
+        }
+
+        # Backup file shares (#315). Stats.BackupSize is a whole backup file,
+        # and without per-machine backup files one file holds many VMs, each
+        # with its own row here. Each file is read once and its size split
+        # across the restore points in it, weighted by ApproxSize (an equal
+        # split when no weights are usable), so the rows add up to the file
+        # once. A file a job's active restore points use counts 0: the job's
+        # OnDiskGB already has it, and removing one VM's points frees nothing.
+        # A storage without a usable Id keeps its whole size, as before.
+        # Only candidates the main loop exports take part (a backup that
+        # can't be read, or a tape backup, is skipped there too).
+        # A $null share means the size couldn't be read: it is left out of
+        # the averages and the total rather than counted as 0, which would
+        # understate both. One unreadable point only loses its own share.
+        $ActiveStorageIds = $null
+        if ($Cache.PSObject.Properties['ActiveStorageIds']) { $ActiveStorageIds = $Cache.ActiveStorageIds }
+        $PointShares = [object[]]::new($Candidates.Count)
+        $SharedFiles = @{}
+        for ($i = 0; $i -lt $Candidates.Count; $i++) {
+            $SharePoints = @($Candidates[$i].RestorePoints)
+            $PointShares[$i] = [object[]]::new($SharePoints.Count)
+            $ShareBackup = $CandidateBackups[$i]
+            if ($null -eq $ShareBackup) { continue }
+            $ShareIsTape = $false
+            try { $ShareIsTape = [bool]$ShareBackup.IsTapeBackup } catch { $ShareIsTape = $false }
+            if ($ShareIsTape) { continue }
+            for ($j = 0; $j -lt $SharePoints.Count; $j++) {
+                $SharePoint = $SharePoints[$j]
+                $Storage = $null
+                $Size    = $null
+                try {
+                    $Storage = $SharePoint.GetStorage()
+                    if ($null -ne $Storage) { $Size = $Storage.Stats.BackupSize }
+                } catch {
+                    Write-LogFile "Could not read backup size for restore point '$($SharePoint.Name)' (ObjectId $($SharePoint.ObjectId)): $($_.Exception.Message)" -LogLevel "WARNING"
+                    continue
+                }
+                if ($null -eq $Size) { continue }
+                $Key = Get-VhciStorageKey -Storage $Storage
+                if ($null -eq $Key) { $PointShares[$i][$j] = [double]$Size; continue }
+                if ($null -ne $ActiveStorageIds -and $ActiveStorageIds.Contains($Key)) { $PointShares[$i][$j] = [double]0; continue }
+                if (-not $SharedFiles.ContainsKey($Key)) {
+                    $SharedFiles[$Key] = [PSCustomObject]@{ Size = [double]$Size; Members = [System.Collections.Generic.List[object]]::new() }
+                }
+                $Weight = [double]0
+                try { if ($SharePoint.ApproxSize -gt 0) { $Weight = [double]$SharePoint.ApproxSize } } catch { $Weight = [double]0 }
+                $SharedFiles[$Key].Members.Add([PSCustomObject]@{ Candidate = $i; Point = $j; Weight = $Weight })
+            }
+        }
+        foreach ($File in $SharedFiles.Values) {
+            $WeightSum = [double]0
+            foreach ($Member in $File.Members) { $WeightSum += $Member.Weight }
+            foreach ($Member in $File.Members) {
+                $PointShares[$Member.Candidate][$Member.Point] = if ($WeightSum -gt 0) {
+                    $File.Size * $Member.Weight / $WeightSum
+                } else {
+                    $File.Size / $File.Members.Count
+                }
+            }
+        }
+
         for ($CandidateIndex = 0; $CandidateIndex -lt $Candidates.Count; $CandidateIndex++) {
             $Candidate = $Candidates[$CandidateIndex]
             try {
                 $RestorePoints = @($Candidate.RestorePoints)
                 if ($RestorePoints.Count -eq 0) { continue }
 
-                $Representative = $RestorePoints[0]
-                $Backup = $null
-                try { $Backup = $Representative.GetBackup() } catch { $Backup = $null }
+                $Backup = $CandidateBackups[$CandidateIndex]
                 if ($null -eq $Backup) { continue }
 
                 $ParentOrThis = $null
@@ -249,16 +333,22 @@ function Get-VhcOrphanedSupersededBackups {
                 # anywhere in the parent, or a point newer than the window
                 # edge (including future-dated, clock skew), keeps it
                 # Unresolved.
+                #
+                # The same window guards 'Superseded' (R1): a StaleObject or
+                # Tier2Suppressed group whose own newest point is inside the
+                # window is still being written (a VM removed minutes ago, a
+                # chain the job still extends), so it is reported as
+                # 'Unresolved' (not counted as reclaimable) instead. Judged on
+                # the group's own points, not the parent: under per-VM chains
+                # a removed VM shares its parent with live siblings, and
+                # parent-level recency would never let any of them be
+                # Superseded. Outside the window it stays Superseded.
                 $Scan = $Scans[$CandidateIndex]
-                $Category = if ($Candidate.Reason -ne 'Unresolved') {
-                    'Superseded'
-                } else {
-                    $State = $ParentState[$CandidateParentKeys[$CandidateIndex]]
-                    if ($State.HasUnusable -or $null -eq $State.Newest -or
-                        $State.Newest -gt $CollectionTimeUtc.AddDays(-$ActiveChainWindowDays)) {
-                        'Unresolved'
-                    } else { 'Orphaned' }
-                }
+                $RecencyState = if ($Candidate.Reason -eq 'Unresolved') { $ParentState[$CandidateParentKeys[$CandidateIndex]] } else { $Scan }
+                $StillActive = $RecencyState.HasUnusable -or $null -eq $RecencyState.Newest -or $RecencyState.Newest -gt $ActiveEdgeUtc
+                $Category = if ($StillActive) { 'Unresolved' }
+                            elseif ($Candidate.Reason -eq 'Unresolved') { 'Orphaned' }
+                            else { 'Superseded' }
 
                 # A null ObjectId can't be safely merged under any key shared
                 # with another restore point - two unrelated null-ObjectId
@@ -274,6 +364,7 @@ function Get-VhcOrphanedSupersededBackups {
                 # key instead of ever calling .ToString() on it.
                 $ByObjectId = @{}
                 $ByObjectIdTimes = @{}
+                $ByObjectIdShares = @{}
                 $NullObjectIdSequence = 0
                 for ($PointIndex = 0; $PointIndex -lt $RestorePoints.Count; $PointIndex++) {
                     $RestorePoint = $RestorePoints[$PointIndex]
@@ -295,9 +386,11 @@ function Get-VhcOrphanedSupersededBackups {
                     if (-not $ByObjectId.ContainsKey($ObjKey)) {
                         $ByObjectId[$ObjKey] = [System.Collections.Generic.List[object]]::new()
                         $ByObjectIdTimes[$ObjKey] = [System.Collections.Generic.List[object]]::new()
+                        $ByObjectIdShares[$ObjKey] = [System.Collections.Generic.List[object]]::new()
                     }
                     $ByObjectId[$ObjKey].Add($RestorePoint)
                     $ByObjectIdTimes[$ObjKey].Add($Scan.Utc[$PointIndex])
+                    $ByObjectIdShares[$ObjKey].Add($PointShares[$CandidateIndex][$PointIndex])
                 }
 
                 foreach ($ObjKey in $ByObjectId.Keys) {
@@ -323,10 +416,19 @@ function Get-VhcOrphanedSupersededBackups {
                     # on-disk/compressed/deduped footprint - VBR console's
                     # "Backup Size" column and "Backup size: X GB (X GB actual)"
                     # total - the same property Get-VhcJob.ps1 already uses for
-                    # OnDiskGB.
-                    $FullSizes      = @($Fulls       | ForEach-Object { Get-VhciBackupSizeOrNull $_ } | Where-Object { $null -ne $_ })
-                    $IncrementSizes = @($Increments  | ForEach-Object { Get-VhciBackupSizeOrNull $_ } | Where-Object { $null -ne $_ })
-                    $AllSizes       = @($ObjectPoints | ForEach-Object { Get-VhciBackupSizeOrNull $_ } | Where-Object { $null -ne $_ })
+                    # OnDiskGB. Each size is this VM's share of its backup file
+                    # (see the share pre-pass above, #315), so a file shared by
+                    # many VMs is counted once across their rows.
+                    $Shares         = $ByObjectIdShares[$ObjKey]
+                    $FullSizes      = [System.Collections.Generic.List[double]]::new()
+                    $IncrementSizes = [System.Collections.Generic.List[double]]::new()
+                    $AllSizes       = [System.Collections.Generic.List[double]]::new()
+                    for ($k = 0; $k -lt $ObjectPoints.Count; $k++) {
+                        if ($null -eq $Shares[$k]) { continue }
+                        $AllSizes.Add($Shares[$k])
+                        if ($ObjectPoints[$k].Type -eq 'Full') { $FullSizes.Add($Shares[$k]) }
+                        elseif ($ObjectPoints[$k].Type -eq 'Increment') { $IncrementSizes.Add($Shares[$k]) }
+                    }
 
                     $AvgFullSize = if ($FullSizes.Count -gt 0) {
                         ($FullSizes | Measure-Object -Average).Average

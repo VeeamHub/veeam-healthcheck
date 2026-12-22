@@ -1,47 +1,41 @@
 ﻿// Copyright (c) 2021, Adam Congdon <adam.congdon2@gmail.com>
 // MIT License
 using CsvHelper.Configuration.Attributes;
-using System;
 
 namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
 {
     public class CPluginCsvInfo
     {
-        // "PluginType","Id","Name","Type","LastRun","LastResult","LastState","NextRun","TargetRepositoryId","Description","IsEnabled"
-        [Index(0)]
-        public string JobType { get; set; }
-
-        [Index(1)]
-        public string PluginType { get; set; }
-
-        [Index(2)]
+        // Get-VBRPluginJob exports raw properties, whose order and presence vary across versions.
+        [Optional]
         public string Id { get; set; }
 
-        [Index(3)]
+        [Optional]
         public string Name { get; set; }
 
-        [Index(4)]
+        [Optional]
         public string Type { get; set; }
 
-        [Index(5)]
+        [Optional]
         public string LastRun { get; set; }
 
-        [Index(6)]
+        [Optional]
         public string LastResult { get; set; }
 
-        [Index(7)]
+        [Optional]
         public string LastState { get; set; }
 
-        [Index(8)]
+        [Optional]
         public string NextRun { get; set; }
 
-        [Index(9)]
+        [Optional]
         public string TargetRepositoryId { get; set; }
 
-        [Index(10)]
+        [Optional]
         public string Description { get; set; }
 
-        [Index(11)]
+        [Optional]
+        [Name("IsEnabled", "ScheduleEnabled")]
         public string IsEnabled { get; set; }
     }
 }

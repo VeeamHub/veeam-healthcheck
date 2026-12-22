@@ -1,11 +1,10 @@
-﻿// Copyright (c) 2021, Adam Congdon <adam.congdon2@gmail.com>
+// Copyright (c) 2021, Adam Congdon <adam.congdon2@gmail.com>
 // MIT License
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Management.Automation;
-using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using VeeamHealthCheck.Functions.Analysis.DataModels;
@@ -586,12 +585,16 @@ namespace VeeamHealthCheck.Html.VBR
         {
             string s = this.form.SectionStartWithButtonNoTable("protectedworkloads", VbrLocalizationHelper.PlTitle, VbrLocalizationHelper.PlButton);
             string summary = this.sum.ProtectedWorkloads();
+            var details = new CWorkloadDetails();
+            List<NasWorkloads> nasWorkloads = new();
             try
             {
                 this.df.ProtectedWorkloadsToXml();
+                s += details.LicenseUseTable();
 
                 // vi table
                 s += "<h3>VMware Backups</h3>";
+                s += details.PartialNote(CWorkloadDetails.VMware);
                 s += this.form.Table();
                 s += "<thead><tr>" +
                 this.form.TableHeader(VbrLocalizationHelper.PlHdr0, VbrLocalizationHelper.PlHdrTT0) +
@@ -601,14 +604,15 @@ namespace VeeamHealthCheck.Html.VBR
                 s += this.form.TableHeaderEnd();
                 s += this.form.TableBodyStart();
                 s += "<tr>";
-                s += this.form.TableData((this.df.viProtectedNames.Distinct().Count() + this.df.viNotProtectedNames.Distinct().Count()).ToString(), string.Empty);
-                s += this.form.TableData(this.df.viProtectedNames.Distinct().Count().ToString(), string.Empty);
-                s += this.form.TableData(this.df.viNotProtectedNames.Distinct().Count().ToString(), string.Empty);
-                s += this.form.TableData(this.df.viDupes.ToString(), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.VMware, this.df.viProtectedNames.Distinct().Count() + this.df.viNotProtectedNames.Distinct().Count()), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.VMware, this.df.viProtectedNames.Distinct().Count()), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.VMware, this.df.viNotProtectedNames.Distinct().Count()), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.VMware, this.df.viDupes), string.Empty);
                 s += "</tr></tbody></table>";
 
                 // hv
                 s += "<h3>HV Backups</h3>";
+                s += details.PartialNote(CWorkloadDetails.HyperV);
                 s += this.form.Table();
 
                 // hv table
@@ -620,14 +624,15 @@ namespace VeeamHealthCheck.Html.VBR
                 s += this.form.TableHeaderEnd();
                 s += this.form.TableBodyStart();
                 s += "<tr>";
-                s += this.form.TableData((this.df.hvProtectedNames.Distinct().Count() + this.df.hvNotProtectedNames.Distinct().Count()).ToString(), string.Empty);
-                s += this.form.TableData(this.df.hvProtectedNames.Distinct().Count().ToString(), string.Empty);
-                s += this.form.TableData(this.df.hvNotProtectedNames.Distinct().Count().ToString(), string.Empty);
-                s += this.form.TableData(this.df.hvDupes.ToString(), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.HyperV, this.df.hvProtectedNames.Distinct().Count() + this.df.hvNotProtectedNames.Distinct().Count()), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.HyperV, this.df.hvProtectedNames.Distinct().Count()), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.HyperV, this.df.hvNotProtectedNames.Distinct().Count()), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.HyperV, this.df.hvDupes), string.Empty);
                 s += "</tr></tbody></table>";
 
                 // phys
                 s += "<h3>Physical Backups</h3>";
+                s += details.PartialNote(CWorkloadDetails.Physical);
                 s += this.form.Table();
                 s += "<thead><tr>";
                 s += this.form.TableHeader(VbrLocalizationHelper.PlHdr4, VbrLocalizationHelper.PlHdrTT4);
@@ -640,11 +645,13 @@ namespace VeeamHealthCheck.Html.VBR
 
                 // CDataFormer cd = new(true);
                 s += "<tr>";
-                s += this.form.TableData(this.df.vmProtectedByPhys.Distinct().Count().ToString(), string.Empty);
-                s += this.form.TableData((this.df.physNotProtNames.Distinct().Count() + this.df.physProtNames.Distinct().Count()).ToString(), string.Empty);
-                s += this.form.TableData(this.df.physProtNames.Distinct().Count().ToString(), string.Empty);
-                s += this.form.TableData(this.df.physNotProtNames.Distinct().Count().ToString(), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.Physical, this.df.vmProtectedByPhys.Distinct().Count()), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.Physical, this.df.physNotProtNames.Distinct().Count() + this.df.physProtNames.Distinct().Count()), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.Physical, this.df.physProtNames.Distinct().Count()), string.Empty);
+                s += this.form.TableData(details.Count(CWorkloadDetails.Physical, this.df.physNotProtNames.Distinct().Count()), string.Empty);
                 s += "</tr></tbody></table>";
+
+                s += details.OtherPlatformsTable();
 
                 try
                 {
@@ -653,38 +660,39 @@ namespace VeeamHealthCheck.Html.VBR
                     NasSourceInfo n = new();
 
                     cProtectedWorkloads.nasWorkloads = n.NasTable().nasWorkloads;
+                    nasWorkloads = cProtectedWorkloads.nasWorkloads;
 
                     s += "<h3>NAS Backups</h3>";
                     if (cProtectedWorkloads.nasWorkloads.Count() == 0)
                     {
-                        // VMC log data not available - check if NAS backup jobs exist as fallback
+                        // No share could be listed - check if NAS backup jobs exist as fallback
                         try
                         {
                             CCsvParser nasJobParser = new();
                             var nasJobs = nasJobParser.GetDynamicNasBackup()?.ToList();
                             if (nasJobs != null && nasJobs.Count > 0)
                             {
-                                this.log.Info($"VMC log data unavailable but {nasJobs.Count} NAS backup jobs found - showing job summary", false);
+                                this.log.Info($"No file share sizes available but {nasJobs.Count} NAS backup jobs found - showing job summary", false);
                                 double totalSourceGB = 0;
+                                int unknown = 0;
                                 foreach (var job in nasJobs)
                                 {
-                                    try
+                                    var dict = (IDictionary<string, object>)job;
+                                    string key = dict.Keys.FirstOrDefault(k => k.Equals("SourceGB", StringComparison.OrdinalIgnoreCase));
+                                    if (key != null && CsvNumber.TryParse(dict[key]?.ToString(), out double val))
                                     {
-                                        var dict = (IDictionary<string, object>)job;
-                                        object srcObj = null;
-                                        foreach (var key in dict.Keys)
-                                        {
-                                            if (key.Equals("SourceGB", StringComparison.OrdinalIgnoreCase))
-                                            { srcObj = dict[key]; break; }
-                                            if (key.Equals("OnDiskGB", StringComparison.OrdinalIgnoreCase))
-                                            { srcObj = dict[key]; break; }
-                                        }
-
-                                        if (srcObj != null && double.TryParse(srcObj.ToString(), System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double val))
-                                            totalSourceGB += val;
+                                        totalSourceGB += val;
                                     }
-                                    catch { }
+                                    else
+                                    {
+                                        unknown++;
+                                    }
                                 }
+
+                                // The on-disk size is a different number, so it never stands in for a missing source size.
+                                string totalSource = unknown == nasJobs.Count ? NasSourceInfo.NotReported
+                                    : unknown > 0 ? $"{totalSourceGB:0.00} GB ({unknown} of {nasJobs.Count} jobs not reported)"
+                                    : $"{totalSourceGB:0.00} GB";
 
                                 s += this.form.Table();
                                 s += "<thead><tr>";
@@ -694,9 +702,9 @@ namespace VeeamHealthCheck.Html.VBR
                                 s += this.form.TableBodyStart();
                                 s += "<tr>";
                                 s += this.form.TableData(nasJobs.Count.ToString(), string.Empty);
-                                s += this.form.TableData($"{totalSourceGB:0.00} GB", string.Empty);
+                                s += this.form.TableData(totalSource, string.Empty);
                                 s += "</tr></tbody></table>";
-                                s += "<p class=\"subtext\">Detailed file share statistics require local execution (VMC log access)</p>";
+                                s += "<p class=\"subtext\">The size of each file share could not be read from its backups, so only the job totals are shown.</p>";
                             }
                             else
                             {
@@ -726,12 +734,17 @@ namespace VeeamHealthCheck.Html.VBR
                             s += "<tr>";
                             s += this.form.TableData(load.FileShareType, string.Empty);
                             s += this.form.TableData(load.TotalShareSize, string.Empty);
-                            s += this.form.TableData(load.TotalFilesCount.ToString(), string.Empty);
-                            s += this.form.TableData(load.TotalFoldersCount.ToString(), string.Empty);
+                            s += this.form.TableData(load.TotalFilesCount?.ToString() ?? "N/A", string.Empty);
+                            s += this.form.TableData(load.TotalFoldersCount?.ToString() ?? "N/A", string.Empty);
                             s += "</tr>";
                         }
 
                         s += "</tbody></table>";
+                        s += !n.HasBackupNumbers ? string.Empty
+                            : "<p class=\"subtext\">Sizes and counts are from each share's last completed backup, where there is one."
+                            + (n.FromBackupsOnly ? " Shares without a backup are not listed: that needs a run on the backup server itself (VMC.log)." : string.Empty)
+                            + (n.SharesMissing ? " Some backups could not be read, so shares may be missing." : string.Empty)
+                            + "</p>";
                     }
                 }
                 catch (Exception e)
@@ -786,8 +799,9 @@ namespace VeeamHealthCheck.Html.VBR
                         s += "</tbody></table>";
                     }
                 }
-                catch (Exception)
+                catch (Exception e)
                 {
+                    this.log.Error("Failed to add Entra table to HTML report: " + e.Message, false);
                 }
 
             }
@@ -798,6 +812,15 @@ namespace VeeamHealthCheck.Html.VBR
             }
 
             s += this.form.SectionEndNoTable(summary);
+
+            try
+            {
+                s += details.NameListCard(scrub);
+            }
+            catch (Exception ex)
+            {
+                this.log.Error("Failed to add the workload name list: " + ex.Message);
+            }
 
             // JSON protected workloads
             try
@@ -823,26 +846,26 @@ namespace VeeamHealthCheck.Html.VBR
                 List<string> headers = new() { "WorkloadType", "Total", "Protected", "Unprotected", "Duplicates" };
                 List<List<string>> rows = new()
                 {
-                    new List<string> { "VMware", viTotal.ToString(), viProtected.ToString(), viUnprotected.ToString(), viDupes.ToString() },
-                    new List<string> { "Hyper-V", hvTotal.ToString(), hvProtected.ToString(), hvUnprotected.ToString(), hvDupes.ToString() },
-                    new List<string> { "Physical", physTotal.ToString(), physProtected.ToString(), physUnprotected.ToString(), "N/A" },
-                    new List<string> { "PhysicalVMsProtected", physVmProtectedByPhys.ToString(), "N/A", "N/A", "N/A" },
+                    new List<string> { "VMware", details.Count(CWorkloadDetails.VMware, viTotal), details.Count(CWorkloadDetails.VMware, viProtected), details.Count(CWorkloadDetails.VMware, viUnprotected), details.Count(CWorkloadDetails.VMware, viDupes) },
+                    new List<string> { "Hyper-V", details.Count(CWorkloadDetails.HyperV, hvTotal), details.Count(CWorkloadDetails.HyperV, hvProtected), details.Count(CWorkloadDetails.HyperV, hvUnprotected), details.Count(CWorkloadDetails.HyperV, hvDupes) },
+                    new List<string> { "Physical", details.Count(CWorkloadDetails.Physical, physTotal), details.Count(CWorkloadDetails.Physical, physProtected), details.Count(CWorkloadDetails.Physical, physUnprotected), "N/A" },
+                    new List<string> { "PhysicalVMsProtected", details.Count(CWorkloadDetails.Physical, physVmProtectedByPhys), "N/A", "N/A", "N/A" },
                 };
 
-                // Add NAS & Entra if available
-                try
-                {
-                    CProtectedWorkloads cProtectedWorkloads = new();
-                    NasSourceInfo n = new();
-                    cProtectedWorkloads.nasWorkloads = n.NasTable().nasWorkloads;
-
-                    foreach (var load in cProtectedWorkloads.nasWorkloads)
+                // Sizes and file counts do not fit the headers above, so file shares have their own section.
+                SetSection(
+                    "nasWorkloads",
+                    new List<string> { "FileShareType", "TotalShareSize", "TotalFilesCount", "TotalFoldersCount" },
+                    nasWorkloads.Select(load => new List<string>
                     {
-                        rows.Add(new List<string> { $"NAS-{load.FileShareType}", load.TotalShareSize, load.TotalFilesCount.ToString(), load.TotalFoldersCount.ToString(), "N/A" });
-                    }
-                }
-                catch { }
+                        load.FileShareType,
+                        load.TotalShareSize,
+                        load.TotalFilesCount?.ToString() ?? "N/A",
+                        load.TotalFoldersCount?.ToString() ?? "N/A",
+                    }).ToList(),
+                    summary);
 
+                // Add Entra if available
                 try
                 {
                     CProtectedWorkloads cProtectedWorkloads = new();
@@ -936,6 +959,12 @@ namespace VeeamHealthCheck.Html.VBR
             string s = this.form.SectionStartWithButton("extents", VbrLocalizationHelper.SbrExtTitle, VbrLocalizationHelper.SbrExtBtn);
             string summary = this.sum.Extents();
             s += this.form.TableHeader(VbrLocalizationHelper.SbrExt0, VbrLocalizationHelper.SbrExt0TT);
+            bool showLocation = CLocationColumn.ShowFor(() => this.df.ExtentXmlFromCsv(scrub).Select(d => d.Location));
+            if (showLocation)
+            {
+                s += CLocationColumn.Header(this.form);
+            }
+
             s += this.form.TableHeader(VbrLocalizationHelper.SbrExt1, VbrLocalizationHelper.SbrExt1TT);
             s += this.form.TableHeader(VbrLocalizationHelper.SbrExt2, VbrLocalizationHelper.SbrExt2TT);
             s += this.form.TableHeader(VbrLocalizationHelper.SbrExt3, VbrLocalizationHelper.SbrExt3TT);
@@ -983,6 +1012,11 @@ namespace VeeamHealthCheck.Html.VBR
 
                     s += "<tr>";
                     s += this.form.TableData(d.Name, string.Empty);
+                    if (showLocation)
+                    {
+                        s += CLocationColumn.Cell(this.form, d.Location);
+                    }
+
                     s += this.form.TableData(d.SobrName, string.Empty);
                     s += this.form.TableData(d.MaxTasks.ToString(), string.Empty, shade);
                     s += this.form.TableData(d.Cores.ToString(), string.Empty);
@@ -1040,7 +1074,6 @@ namespace VeeamHealthCheck.Html.VBR
                     }
 
                     s += this.form.TableData(d.Type, string.Empty);
-
                     // s += _form.TableData(d[16], "");
                     s += "</tr>";
                 }
@@ -1058,7 +1091,7 @@ namespace VeeamHealthCheck.Html.VBR
             {
                 try
                 {
-                    List<string> headers = new() { "Name", "SobrName", "MaxTasks", "Cores", "Ram", "IsAutoGate", "Host", "Path", "FreeSpace", "TotalSpace", "FreeSpacePercent", "IsDecompress", "AlignBlocks", "IsRotatedDrives", "IsImmutabilitySupported", "Type" };
+                    List<string> headers = new() { "Name", "SobrName", "MaxTasks", "Cores", "Ram", "IsAutoGate", "Host", "Path", "FreeSpace", "TotalSpace", "FreeSpacePercent", "IsDecompress", "AlignBlocks", "IsRotatedDrives", "IsImmutabilitySupported", "Type", "Location" };
                     List<List<string>> rows = list.Select(d => new List<string>
                     {
                         d.Name,
@@ -1077,6 +1110,7 @@ namespace VeeamHealthCheck.Html.VBR
                         d.IsRotatedDrives ? "True" : "False",
                         d.IsImmutabilitySupported ? "True" : "False",
                         d.Type,
+                        d.Location ?? string.Empty,
                     }).ToList();
                     SetSection("extents", headers, rows, summary);
                 }
@@ -1330,12 +1364,12 @@ namespace VeeamHealthCheck.Html.VBR
                         }
 
                         double reqCoresVal = 0, availCoresVal = 0, reqRamVal = 0, availRamVal = 0, concurrentTasksVal = 0, suggestedTasksVal = 0;
-                        bool parsedReqCores = r.Length > 2 && double.TryParse(r[2], NumberStyles.Any, CultureInfo.InvariantCulture, out reqCoresVal);
-                        bool parsedAvailCores = r.Length > 3 && double.TryParse(r[3], NumberStyles.Any, CultureInfo.InvariantCulture, out availCoresVal);
-                        bool parsedReqRam = r.Length > 4 && double.TryParse(r[4], NumberStyles.Any, CultureInfo.InvariantCulture, out reqRamVal);
-                        bool parsedAvailRam = r.Length > 5 && double.TryParse(r[5], NumberStyles.Any, CultureInfo.InvariantCulture, out availRamVal);
-                        bool parsedConTasks = r.Length > 6 && double.TryParse(r[6], NumberStyles.Any, CultureInfo.InvariantCulture, out concurrentTasksVal);
-                        bool parsedSugTasks = r.Length > 7 && double.TryParse(r[7], NumberStyles.Any, CultureInfo.InvariantCulture, out suggestedTasksVal);
+                        bool parsedReqCores = r.Length > 2 && CsvNumber.TryParse(r[2], out reqCoresVal);
+                        bool parsedAvailCores = r.Length > 3 && CsvNumber.TryParse(r[3], out availCoresVal);
+                        bool parsedReqRam = r.Length > 4 && CsvNumber.TryParse(r[4], out reqRamVal);
+                        bool parsedAvailRam = r.Length > 5 && CsvNumber.TryParse(r[5], out availRamVal);
+                        bool parsedConTasks = r.Length > 6 && CsvNumber.TryParse(r[6], out concurrentTasksVal);
+                        bool parsedSugTasks = r.Length > 7 && CsvNumber.TryParse(r[7], out suggestedTasksVal);
 
                         bool reqCoresWarn = parsedReqCores && parsedAvailCores && reqCoresVal > availCoresVal;
                         bool reqRamWarn = parsedReqRam && parsedAvailRam && reqRamVal > availRamVal;
@@ -1648,91 +1682,7 @@ namespace VeeamHealthCheck.Html.VBR
         {
             try
             {
-                // ── License Utilization ────────────────────────────────────────
-                int licUsed = 0, licTotal = 0;
-                try
-                {
-                    CCsvParser cp = new();
-                    var lic = cp.GetDynamicLicenseCsv();
-                    if (lic != null)
-                    {
-                        foreach (var row in lic)
-                        {
-                            string instLic = row.licensedinstances?.ToString() ?? "";
-                            string instUsed = row.usedinstances?.ToString() ?? "";
-                            int.TryParse(instLic, out licTotal);
-                            int.TryParse(instUsed, out licUsed);
-                        }
-                    }
-                }
-                catch { }
-                double licPct = licTotal > 0 ? (double)licUsed / licTotal * 100 : 0;
-                string licColor = licPct > 95 ? "danger" : licPct > 80 ? "warning" : "green";
-                string licDisplay = licTotal > 0 ? $"{licUsed}/{licTotal}" : "N/A";
-
-                // ── Security Score ─────────────────────────────────────────────
-                int secPassed = 0, secTotal = 0;
-                try
-                {
-                    CCsvParser cp2 = new();
-                    var comp = cp2.ComplianceCsv();
-                    if (comp != null)
-                    {
-                        foreach (var row in comp)
-                        {
-                            secTotal++;
-                            string status = row.Status?.ToString() ?? "";
-                            if (status.Equals("Passed", StringComparison.OrdinalIgnoreCase))
-                                secPassed++;
-                        }
-                    }
-                }
-                catch { }
-                double secPct = secTotal > 0 ? (double)secPassed / secTotal * 100 : 0;
-                string secColor = secPct >= 80 ? "green" : secPct >= 50 ? "warning" : "danger";
-                string secDisplay = secTotal > 0 ? $"{(int)secPct}%" : "N/A";
-
-                // ── Build KPI bar ──────────────────────────────────────────────
-                string s = "<div class=\"kpi-row\">";
-
-                // License Utilization
-                s += $"<div class=\"kpi-card kpi-card--{licColor}\">";
-                s += "<span class=\"kpi-icon\">&#128273;</span>";
-                s += "<div class=\"kpi-content\">";
-                s += "<span class=\"kpi-label\">License Utilization</span>";
-                s += $"<span class=\"kpi-value\">{licDisplay}</span>";
-                s += $"<span class=\"kpi-sub\">{(licTotal > 0 ? $"{(int)licPct}% used" : "No license data")}</span>";
-                s += "</div></div>";
-
-                // Security Score
-                s += $"<div class=\"kpi-card kpi-card--{secColor}\">";
-                s += "<span class=\"kpi-icon\">&#128737;</span>";
-                s += "<div class=\"kpi-content\">";
-                s += "<span class=\"kpi-label\">Security Score</span>";
-                s += $"<span class=\"kpi-value\">{secDisplay}</span>";
-                s += $"<span class=\"kpi-sub\">{(secTotal > 0 ? $"{secPassed}/{secTotal} checks passed" : "No compliance data")}</span>";
-                s += "</div></div>";
-
-                // VBR Version (informational)
-                string version = scrub ? "x.x.x.x" : (CGlobals.VBRFULLVERSION ?? "Unknown");
-                s += "<div class=\"kpi-card kpi-card--info\">";
-                s += "<span class=\"kpi-icon\">&#128230;</span>";
-                s += "<div class=\"kpi-content\">";
-                s += "<span class=\"kpi-label\">VBR Version</span>";
-                s += $"<span class=\"kpi-value\" style=\"font-size:1rem\">{version}</span>";
-                s += "</div></div>";
-
-                // Report Days
-                s += "<div class=\"kpi-card kpi-card--info\">";
-                s += "<span class=\"kpi-icon\">&#128197;</span>";
-                s += "<div class=\"kpi-content\">";
-                s += "<span class=\"kpi-label\">Report Period</span>";
-                s += $"<span class=\"kpi-value\">{CGlobals.ReportDays}d</span>";
-                s += "<span class=\"kpi-sub\">lookback window</span>";
-                s += "</div></div>";
-
-                s += "</div>"; // end kpi-row
-                return s;
+                return this.form.KpiRow(CVbrKpiRow.Build());
             }
             catch (Exception ex)
             {
@@ -1764,6 +1714,12 @@ namespace VeeamHealthCheck.Html.VBR
         public string AddObjectStorageReposTable(bool scrub)
         {
             var table = new CObjectStorageReposTable();
+            return table.Render(scrub);
+        }
+
+        public string AddLocationsTable(bool scrub)
+        {
+            var table = new CLocationsTable();
             return table.Render(scrub);
         }
 

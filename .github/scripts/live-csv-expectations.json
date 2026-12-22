@@ -11,9 +11,14 @@
     "SecurityComplianceMeta": "sidecar written unconditionally by Export-VhciComplianceMeta",
     "UserRoles": "every VBR server has at least the installing admin role assignment",
     "configBackup": "every VBR server has a configuration backup job object (enabled or not)",
-    "orphanedSupersededBackupsMeta": "one-row signal file, written unconditionally by Get-VhcOrphanedSupersededBackups",
+    "orphanedSupersededBackupsMeta": "one-row signal file, written unconditionally by Get-VhcOrphanedSupersededBackups when VHC_EXPERIMENTS is on (see requiresExperiments)",
     "AllServersRequirementsComparison": "concurrency analysis emits a row for every server role; written on all three labs",
+    "ProtectedStatus": "one row per platform, written unconditionally by Get-VhcProtectedWorkloads",
     "CollectionManifest": "written unconditionally at the end of Get-VBRConfig.ps1 (not in the collector log, so not observed in run 38980131816)"
+  },
+  "requiresExperiments": {
+    "orphanedSupersededBackups": "Orphaned & Superseded Backups detail rows; only collected with VHC_EXPERIMENTS on. Test-VhcLiveRun.ps1 -ExperimentsOff drops it from every required/profile list",
+    "orphanedSupersededBackupsMeta": "Orphaned & Superseded Backups signal file; only guaranteed with VHC_EXPERIMENTS on. Allowed either way when -ExperimentsOff"
   },
   "labCommon": {
     "Credentials": "written with rows on all three lab servers in run 38980131816 (collector log: Exporting data, no 'No records to export')",
@@ -29,7 +34,7 @@
   },
   "profiles": {
     "vbr-2": {
-      "description": "integration-test-vbr-2: remote collection against the usdemo VBR 13.1.1.18 demo server",
+      "description": "integration-test-vbr-2: remote collection against the usdemo VBR 13.1.2.57 demo server",
       "nonEmpty": {
         "SOBRs": "written with rows by this demo server in run 38980131816",
         "SOBRExtents": "written with rows by this demo server in run 38980131816",
@@ -58,13 +63,10 @@
       }
     },
     "vbr-13-sql": {
-      "description": "integration-test-vbr-13-sql: local collection on VBR 13.1.0.411 with SQL Server",
+      "description": "integration-test-vbr-13-sql: local collection on VBR 13.1.2.57 with SQL Server",
       "nonEmpty": {
         "regkeys": "local run reads the registry (written in run 38980131816; the remote vbr-2 run cannot)",
-        "SecurityComplianceCatalog": "VBR 13 compliance catalog, written in run 38980131816",
-        "entraLogJob": "lab has Entra ID tenant and log job, written in run 38980131816",
-        "entraTenantJob": "as above",
-        "entraTenants": "as above"
+        "SecurityComplianceCatalog": "VBR 13 compliance catalog, written in run 38980131816"
       }
     },
     "vbr-12": {
@@ -72,9 +74,31 @@
       "nonEmpty": {
         "regkeys": "local run reads the registry (written in run 38980131816; the remote vbr-2 run cannot)"
       }
+    },
+    "vbr-13-pg": {
+      "description": "verify-vhc winhost --live: local collection on a Windows host with VBR 13 and a PostgreSQL configuration database. labCommon is not assumed: a bare VBR host has no gateways, tape pools or traffic rules.",
+      "labCommon": false,
+      "nonEmpty": {
+        "regkeys": "local run reads the registry (29 rows in the first verify-vhc winhost run; a remote run cannot)",
+        "SecurityComplianceCatalog": "VBR 13 compliance catalog (70 rows in the first verify-vhc winhost run)"
+      }
     }
   },
   "columns": {
+    "vbrinfo": {
+      "required": [
+        "Version",
+        "DbType"
+      ],
+      "reader": "CBackupServerTableHelper.cs:59,95-99 (ReadCollectedDbType: CCsvParser.BnrCsvParser().FirstOrDefault().DbType, used when the local registry value CGlobals.DBTYPE is empty, i.e. remote runs); Version is read by the same CBnRCsvInfo row. Get-VhcVbrInfo.ps1 always emits the DbType property (registry value, or REST serverInfo databaseVendor via Get-VhciRestDbType.ps1 on remote runs), so the column exists even when its value is empty; the value itself is asserted by -Check DbType."
+    },
+    "entraTenantJob": {
+      "required": [
+        "Name",
+        "RetentionPolicy"
+      ],
+      "reader": "CEntraObjects.cs:46-55 (CEntraTenantJobs, positional Name, RetentionPolicy as int?) via CCsvParser.GetDynamicEntraTenantJobs() (CCsvParser.cs:881); rendered at CEntraJobsTable.cs:79-88. Get-VhcEntraId.ps1 writes both columns. The numeric value is asserted by -Check EntraTenantJob."
+    },
     "configBackup": {
       "required": [
         "Enabled",
@@ -174,14 +198,11 @@
         "Name",
         "Role"
       ],
-      "reader": "CUserRolesTable.cs:37-55 (dynamic name, role, description) via CCsvParser.GetDynamicUserRoles().",
+      "reader": "CUserRolesTable.cs (dynamic name, role) via CCsvParser.GetDynamicUserRoles().",
       "dropped": {
         "AccountSid": "run 38984338014 live output lacks it; no C# reader consumes it",
         "ObjectType": "run 38984338014 live output lacks it; no C# reader consumes it",
         "CreationTime": "run 38984338014 live output lacks it; no C# reader consumes it"
-      },
-      "knownGaps": {
-        "Description": "CUserRolesTable.cs renders a Description column but Get-VBRUserRoleAssignment (Get-VhcUserRoles.ps1:15) has no such property, so the User Roles table Description column is always blank (all 3 labs, run 38984338014 HTML)"
       }
     },
     "AgentBackupJob": {
@@ -205,6 +226,17 @@
         "TargetRepositoryId": "run 38984338014 live output lacks it; no C# reader consumes it",
         "CreationTime": "run 38984338014 live output lacks it; no C# reader consumes it"
       }
+    },
+    "NasShareStats": {
+      "required": [
+        "ServerId",
+        "ShareType",
+        "Status",
+        "ProtectedSize",
+        "FilesCount",
+        "FoldersCount"
+      ],
+      "reader": "CNasShareStats (by name) via GetNasShareStats() (NasSourceInfo.cs); written by Get-VhciNasJob.ps1 when a NAS or object storage backup exists"
     },
     "nasBCJ": {
       "required": [],
@@ -257,7 +289,7 @@
         "NextRun",
         "LastResult"
       ],
-      "reader": "CTapeJobInfo.cs (positional) via CCsvParser.GetTapeJobInfoFromCsv(); rendered at CTapeJobInfoTable.cs:50-77. The Tape Jobs table shows correct values on vbr-2, so these are the real Get-VBRTapeJob property names.",
+      "reader": "CTapeJobInfo.cs (positional) via CCsvParser.GetTapeJobInfoFromCsv(); rendered at CTapeJobInfoTable.cs:50-77. The reader ignores the header and reads by position, so Get-VhciTapeInfrastructure selects all 26 CTapeJobInfo [Index] columns by name, in that order, whatever the first job type: on VBR 13.x VBRFileToTapeJob and VBRObjectToTapeJob have no ProcessIncrementalBackup (blank for those jobs). Before that fix a file-to-tape job listed first put each job's own Object (a share path, or Veeam.Backup.Core.CBackupJob) where ProcessIncrementalBackup belongs (vbr-2, run 47590962561), and an object-to-tape job listed first shifted every column.",
       "dropped": {
         "MediaPoolId": "run 38984338014 live output lacks it; no C# reader consumes it",
         "ScheduleEnabled": "run 38984338014 live output lacks it; no C# reader consumes it",
@@ -268,17 +300,26 @@
     "NasFileData": {
       "required": [],
       "reader": "no reader: the CsvHelper reader is commented out (CCsvParser.cs:835)",
-      "note": "golden NasInfo columns are invented; the real header comes from VMC.log key names (Get-NasInfo.ps1 ConvertTo-LogProperties)"
+      "note": "golden columns are invented: no lab VMC.log has a NasBackupSourceShareStats line, so the real header is unknown"
     },
     "NasObjectSourceStorageSize": {
       "required": [],
-      "reader": "CObjectShareVmcInfo (positional) via GetDynamicNasObjectSize(); no live lab has object NAS data, so the names are unverified and not enforced",
-      "note": "golden NasInfo columns are invented; the real header comes from VMC.log key names (Get-NasInfo.ps1 ConvertTo-LogProperties)"
+      "reader": "CObjectShareVmcInfo (by name) via GetDynamicNasObjectSize(); no live lab has object NAS data, so the names are unverified and not enforced",
+      "note": "golden columns are the VMC.log key names Get-NasInfo.ps1 writes; the values are invented"
     },
     "NasSharesize": {
       "required": [],
       "reader": "CNasVmcInfo via GetDynamicNasShareSize() (NasSourceInfo.cs:30); no live lab has NAS share data, so the names are unverified and not enforced",
-      "note": "golden NasInfo columns are invented; the real header comes from VMC.log key names (Get-NasInfo.ps1 ConvertTo-LogProperties)"
+      "note": "golden columns are the VMC.log key names Get-NasInfo.ps1 writes; the values are invented"
+    },
+    "malware_exclusions": {
+      "required": [
+        "Id",
+        "Name",
+        "Platform",
+        "Note"
+      ],
+      "reader": "CMalwareExcludedItem (CMalwareObject.cs:59-72) reads Id, Name, Platform and Note by position ([Index(0..3)]) via CCsvParser.MalwareExclusions(), read at CMalwareTable.cs:144; Name and Platform are rendered at CMalwareTable.cs:171-172. A missing Id, Name or Platform shifts the rendered columns; Note is not rendered but is the reader's fourth mapped column, so it is required to catch a change to the cmdlet's shape. The check matches names, not positions, so a column inserted ahead of Note would still pass. Get-VBRMalwareDetectionExclusion (Get-VhcMalwareDetection.ps1:28) writes VBRMalwareDetectionExclusion: Id,Name,Platform,Note,ExcludedPaths,ExcludedActivities,AutoScanDisabled,ExcludeEntireObject (reflected on VBR 13.2.0.193); the old golden columns Path, ExclusionType, CreatedBy, CreationTime and Description never existed (vbr-2 run 47590962561 failed on them)."
     }
   },
   "emptyFileOk": {

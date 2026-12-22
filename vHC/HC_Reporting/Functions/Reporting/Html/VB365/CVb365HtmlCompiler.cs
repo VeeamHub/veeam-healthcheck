@@ -1,4 +1,4 @@
-﻿// Copyright (c) 2021, Adam Congdon <adam.congdon2@gmail.com>
+// Copyright (c) 2021, Adam Congdon <adam.congdon2@gmail.com>
 // MIT License
 using System;
 using System.Linq;
@@ -7,6 +7,7 @@ using VeeamHealthCheck.Functions.Reporting.CsvHandlers;
 using VeeamHealthCheck.Functions.Reporting.Html.Shared;
 using VeeamHealthCheck.Functions.Reporting.Html.VBR;
 using VeeamHealthCheck.Resources.Localization;
+using VeeamHealthCheck.Resources.Localization.VB365;
 using VeeamHealthCheck.Shared;
 using VeeamHealthCheck.Shared.Logging;
 
@@ -40,56 +41,32 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             this.log.Info("[VB365][HTML] forming body...done!");
         }
 
+        internal const string ProductName = "Veeam Backup for Microsoft 365";
+
         private void FormVb365Body()
         {
             try
             {
-                this.htmldoc += this.form.body;
+                this.htmldoc += this.FormBodyStartVb365();
 
-                this.htmldoc += this.FormBodyStartVb365(this.htmldoc);
+                this.htmldoc += this.tables.Globals();
+                this.htmldoc += this.tables.Vb365ProtStat();
 
-                // add sections here
-                this.htmldoc += this.SetNavigation();
+                this.htmldoc += this.tables.Vb365Controllers();
+                this.htmldoc += this.tables.Vb365ControllerDrives();
+                this.htmldoc += this.tables.Vb365Proxies();
+                this.htmldoc += this.tables.Vb365Repos();
+                this.htmldoc += this.tables.Vb365ObjectRepos();
 
-                // _htmldoc += _form.SetVb365Intro();
-                // Navigation!
+                this.htmldoc += this.tables.Vb365Security();
 
-                // expand all button:
-                this.htmldoc += (string.Format("<button id='expandBtn' type=\"button\" class=\"btn\" onclick=\"test()\">{0}</button>", "Expand All Sections"));
+                this.htmldoc += this.tables.Vb365Orgs();
+                this.htmldoc += this.tables.Jobs();
+                this.htmldoc += this.tables.Vb365JobStats();
+                this.htmldoc += this.tables.Vb365ProcStats();
+                this.htmldoc += this.tables.Vb365JobSessions();
 
-                CM365Tables tables = new();
-                this.htmldoc += this.form.header1("Overview");
-
-                this.htmldoc += tables.Globals();
-
-                this.htmldoc += tables.Vb365ProtStat();
-
-                // other workloads prompt??
-                this.htmldoc += this.form.header1("Backup Infrastructure");
-                this.htmldoc += tables.Vb365Controllers();
-                this.htmldoc += tables.Vb365ControllerDrives();
-                this.htmldoc += tables.Vb365Proxies();
-                this.htmldoc += tables.Vb365Repos();
-                this.htmldoc += tables.Vb365ObjectRepos();
-
-                this.htmldoc += this.form.header1("Security");
-                this.htmldoc += tables.Vb365Security();
-
-                // _htmldoc += tables.Vb365Rbac();
-                // _htmldoc += tables.Vb365Permissions();
-                this.htmldoc += this.form.header1("M365 Backups");
-                this.htmldoc += tables.Vb365Orgs();
-                this.htmldoc += tables.Jobs();
-
-                this.htmldoc += tables.Vb365JobStats();
-                this.htmldoc += tables.Vb365ProcStats();
-                this.htmldoc += tables.Vb365JobSessions();
-                this.htmldoc += this.form.LineBreak();
-                this.htmldoc += "<a align=\"center\">vHC Version: " + CVersionSetter.GetFileVersion() + "</a>";
-
-                this.htmldoc += "<script type=\"text/javascript\">";
-                this.htmldoc += CHtmlCompiler.GetEmbeddedCssContent("ReportScript.js");
-                this.htmldoc += "</script>";
+                this.htmldoc += this.form.ReportFooter();
 
                 this.ExportHtml();
             }
@@ -99,37 +76,39 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VB365
             }
         }
 
-        private string FormBodyStartVb365(string htmlString)
+        private string FormBodyStartVb365()
         {
             string h = this.form.body;
             h += this.form.FormHtmlButtonGoToTop();
-            if (CGlobals.Scrub)
-            {
-                h += this.form.SetHeaderAndLogoVB365(" ");
-
-                // h += _form.SetBannerAndIntro(true);
-            }
-            else
-            {
-                h += this.form.SetHeaderAndLogoVB365(this.SetLicHolder());
-
-                // h += _form.SetBannerAndIntro(false);
-            }
-
+            h += this.BuildSidebar();
+            h += this.form.MainContentStart();
+            string licHolder = CGlobals.Scrub ? " " : this.SetLicHolder();
+            h += this.form.PageHeader(licHolder, CGlobals.ReportDays, ProductName);
+            h += this.form.KpiRow(CVb365KpiRow.Build(new CCsvParser(CVariables.vb365dir)));
+            h += this.form.Toolbar();
             return h;
         }
 
-        private string SetNavigation()
+        internal string BuildSidebar()
         {
-            this.log.Info("[VB365][HTML] forming navigation...");
-            string s = string.Empty;
-            s += this.form.SetNavTables("vb365");
-            s += this.form.SetVb365Intro();
-            s += "</div>";
-            s += "</div>";
-            s += "<br>";
-            this.log.Info("[VB365][HTML] forming navigation...done!");
-            return s;
+            string nav = this.form.NavSection("Overview",
+                this.form.NavLink("global", Vb365ResourceHandler.v365NavTitle0, true) +
+                this.form.NavLink("protstat", Vb365ResourceHandler.v365NavTitle1));
+            nav += this.form.NavSection("Backup Infrastructure",
+                this.form.NavLink("controller", Vb365ResourceHandler.v365NavTitle2) +
+                this.form.NavLink("controllerdrives", Vb365ResourceHandler.v365NavTitle3) +
+                this.form.NavLink("proxies", Vb365ResourceHandler.v365NavTitle4) +
+                this.form.NavLink("repos", Vb365ResourceHandler.v365NavTitle5) +
+                this.form.NavLink("objrepo", Vb365ResourceHandler.v365NavTitle6));
+            nav += this.form.NavSection("Security",
+                this.form.NavLink("sec", Vb365ResourceHandler.v365NavTitle7));
+            nav += this.form.NavSection("M365 Backups",
+                this.form.NavLink("orgs", Vb365ResourceHandler.v365NavTitle10) +
+                this.form.NavLink("jobs", Vb365ResourceHandler.v365NavTitle11) +
+                this.form.NavLink("jobstats", Vb365ResourceHandler.v365NavTitle12) +
+                this.form.NavLink("procstats", Vb365ResourceHandler.v365NavTitle14) +
+                this.form.NavLink("jobsessions", Vb365ResourceHandler.v365NavTitle13));
+            return this.form.Sidebar(nav, CHtmlCompiler.SidebarIconTag());
         }
 
         private void ExportHtml()

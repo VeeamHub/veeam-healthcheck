@@ -272,12 +272,16 @@ BeforeAll {
             # The owning job's Id as GetParentOrThis().JobId reports it (#270).
             # $null (the default) models "not populated"; [guid]::Empty models
             # the all-zero Id a chain keeps after its job record was replaced.
-            $ParentJobId = $null
+            $ParentJobId = $null,
+            # Backup.IsTapeBackup (#334): absent unless set, as on a VBR
+            # build without the property.
+            [switch]$IsTapeBackup
         )
         $NameCapture  = $ParentOrThisName
         $JobIdCapture = $ParentJobId
         $ThrowCapture = [bool]$ThrowOnGetParentOrThis
         $Backup = [PSCustomObject]@{}
+        if ($IsTapeBackup) { $Backup | Add-Member -MemberType NoteProperty -Name IsTapeBackup -Value $true }
         $Backup | Add-Member -MemberType ScriptMethod -Name GetParentOrThis -Value {
             if ($ThrowCapture) { throw 'GetParentOrThis failed' }
             [PSCustomObject]@{ Name = $NameCapture; JobId = $JobIdCapture }
@@ -297,18 +301,21 @@ BeforeAll {
             [datetime]$CreationTimeUtc = (Get-Date),
             [double]$ApproxSize = 1GB,
             [double]$BackupSize = 1GB,
+            # Each point gets its own backup file unless a test shares one (#315).
+            [guid]$StorageId = [guid]::NewGuid(),
             $SourceJob = $null,
             [switch]$ThrowOnGetSourceJob,
             [switch]$ThrowOnGetBackup,
             [string]$BackupParentOrThisName,
             [switch]$ThrowOnGetParentOrThis,
-            $BackupParentJobId = $null
+            $BackupParentJobId = $null,
+            [switch]$BackupIsTape
         )
         $SourceJobCapture      = $SourceJob
         $ThrowSourceJobCapture = [bool]$ThrowOnGetSourceJob
         $ThrowGetBackupCapture = [bool]$ThrowOnGetBackup
         $FakeBackup            = if ($BackupParentOrThisName -or $null -ne $BackupParentJobId) {
-            script:New-FakeBackup -ParentOrThisName $BackupParentOrThisName -ThrowOnGetParentOrThis:$ThrowOnGetParentOrThis -ParentJobId $BackupParentJobId
+            script:New-FakeBackup -ParentOrThisName $BackupParentOrThisName -ThrowOnGetParentOrThis:$ThrowOnGetParentOrThis -ParentJobId $BackupParentJobId -IsTapeBackup:$BackupIsTape
         } else { $null }
         # $CallCounts is a Hashtable (reference type), captured below as a
         # plain LOCAL alias before .GetNewClosure() runs, then mutated in
@@ -331,6 +338,7 @@ BeforeAll {
             CreationTimeUtc = $CreationTimeUtc
             ApproxSize      = $ApproxSize
             BackupSizeValue = $BackupSize
+            StorageIdValue  = $StorageId
         }
         $RestorePoint | Add-Member -MemberType ScriptMethod -Name GetSourceJob -Value {
             $CallCounts.GetSourceJob = $CallCounts.GetSourceJob + 1
@@ -343,7 +351,7 @@ BeforeAll {
             return $FakeBackup
         }.GetNewClosure()
         $RestorePoint | Add-Member -MemberType ScriptMethod -Name GetStorage -Value {
-            [PSCustomObject]@{ Stats = [PSCustomObject]@{ BackupSize = $this.BackupSizeValue } }
+            [PSCustomObject]@{ Id = $this.StorageIdValue; Stats = [PSCustomObject]@{ BackupSize = $this.BackupSizeValue } }
         }
         return $RestorePoint
     }
@@ -410,6 +418,10 @@ BeforeAll {
     $moduleRoot = Split-Path -Parent $PSScriptRoot
     . (Join-Path $moduleRoot 'Public/Write-LogFile.ps1')
     . (Join-Path $moduleRoot 'Public/Get-VhcJobDiscovery.ps1')
+    . (Join-Path $moduleRoot 'Private/Get-VhciMissingRepositoryId.ps1')
+    . (Join-Path $moduleRoot 'Private/Register-VhciBrokenRepositoryReference.ps1')
+    . (Join-Path $moduleRoot 'Private/Get-VhciAllRestorePoints.ps1')
+    . (Join-Path $moduleRoot 'Private/Measure-VhciStorageSize.ps1')
     . $PSCommandPath.Replace('.Tests.ps1', '.ps1')
 }
 
@@ -659,7 +671,7 @@ Describe 'Performance gate: sweep triggers on unrecognized job types' {
         $script:UnscopedCalls | Should -Be 1
     }
 
-    It 'logs the natural gate value separately from the overridden effective gate' {
+    It 'logs the natural gate value separately from the overridden effective gate (-Experiments)' {
         $script:LogMessages = [System.Collections.Generic.List[string]]::new()
         Mock Write-LogFile -MockWith { $script:LogMessages.Add($Message) }
         Mock Get-VBRJob -MockWith {
@@ -668,7 +680,7 @@ Describe 'Performance gate: sweep triggers on unrecognized job types' {
                 (script:New-FakeJob -Name 'HyperVJob' -TypeToString 'Hyper-V Backup' -LastBackup ([PSCustomObject]@{ Id = [guid]::NewGuid() }))
             )
         }
-        Get-VhcJob
+        Get-VhcJob -Experiments
         $SweepLine = $script:LogMessages | Where-Object { $_ -match '^Restore point sweep:' } | Select-Object -Last 1
         $SweepLine | Should -Match 'natural-gate=False'
         $SweepLine | Should -Match 'effective-gate=True'
@@ -691,13 +703,9 @@ Describe 'Performance gate: sweep triggers on unrecognized job types' {
         $SweepLine | Should -Match '\b1 jobs\b'
     }
 
-    # SKIPPED (2026-08-26): Get-VhcJob.ps1 currently forces $NeedsSweep =
-    # $true unconditionally (temporary override, see that file's comment
-    # near $KnownSafeJobTypes) to close a data-completeness gap for the
-    # customer - the allowlist gate this Describe block tests is bypassed
-    # on purpose for now. Re-enable these 3 tests when that override is
-    # reverted.
-    It 'never calls Get-VBRRestorePoint without -Backup when every job is a known-safe type' -Skip {
+    # Without -Experiments the ADR 0022 allowlist gate decides on its own
+    # (the forced sweep is -Experiments only), so these three assert it.
+    It 'never calls Get-VBRRestorePoint without -Backup when every job is a known-safe type' {
         Mock Get-VBRJob -MockWith {
             @(
                 (script:New-FakeJob -Name 'VMwareJob' -TypeToString 'VMware Backup' -LastBackup ([PSCustomObject]@{ Id = [guid]::NewGuid() })),
@@ -709,8 +717,7 @@ Describe 'Performance gate: sweep triggers on unrecognized job types' {
         $script:ScopedCalls   | Should -Be 2
     }
 
-    # SKIPPED (2026-08-26): see the $NeedsSweep override note above.
-    It 'never calls Get-VBRRestorePoint without -Backup when the only jobs are Replication and other known-safe types' -Skip {
+    It 'never calls Get-VBRRestorePoint without -Backup when the only jobs are Replication and other known-safe types' {
         Mock Get-VBRJob -MockWith {
             @(
                 (script:New-FakeJob -Name 'VMwareJob' -TypeToString 'VMware Backup'      -LastBackup ([PSCustomObject]@{ Id = [guid]::NewGuid() })),
@@ -722,9 +729,7 @@ Describe 'Performance gate: sweep triggers on unrecognized job types' {
         $script:ScopedCalls   | Should -Be 2
     }
 
-    # SKIPPED (2026-08-26): see the $NeedsSweep override note above - the
-    # "old per-job method" this asserts on is the exact path being bypassed.
-    It 'produces correct OnDiskGB and OriginalSize via the old per-job method when the gate is off' -Skip {
+    It 'produces correct OnDiskGB and OriginalSize via the old per-job method when the gate is off' {
         Mock Get-VBRJob -MockWith {
             @( (script:New-FakeJob -Name 'VMwareJob' -TypeToString 'VMware Backup' -LastBackup ([PSCustomObject]@{ Id = [guid]::NewGuid() })) )
         }
@@ -739,6 +744,111 @@ Describe 'Performance gate: sweep triggers on unrecognized job types' {
         $Row.OriginalSize | Should -Be 5GB
     }
 
+    It 'counts a backup file shared by two VMs once in OnDiskGB (#315)' {
+        $Shared = [guid]::NewGuid()
+        Mock Get-VBRJob -MockWith {
+            @( (script:New-FakeJob -Name 'SharedFileJob' -TypeToString 'VMware Backup' -LastBackup ([PSCustomObject]@{ Id = [guid]::NewGuid() })) )
+        }
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -ne $Backup) {
+                @( (script:New-FakeRestorePoint -ObjectId ([guid]::NewGuid()) -BackupSize 10GB -StorageId $Shared),
+                   (script:New-FakeRestorePoint -ObjectId ([guid]::NewGuid()) -BackupSize 10GB -StorageId $Shared) )
+            } else { @() }
+        }
+        Get-VhcJob
+        ($script:CapturedJobRows | Where-Object { $_.Name -eq 'SharedFileJob' }).OnDiskGB | Should -Be 10
+    }
+
+    It 'adds shared and per-machine files correctly in OnDiskGB (#315)' {
+        $Shared = [guid]::NewGuid()
+        Mock Get-VBRJob -MockWith {
+            @( (script:New-FakeJob -Name 'MixedFileJob' -TypeToString 'VMware Backup' -LastBackup ([PSCustomObject]@{ Id = [guid]::NewGuid() })) )
+        }
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -ne $Backup) {
+                @( (script:New-FakeRestorePoint -ObjectId ([guid]::NewGuid()) -BackupSize 10GB -StorageId $Shared),
+                   (script:New-FakeRestorePoint -ObjectId ([guid]::NewGuid()) -BackupSize 10GB -StorageId $Shared),
+                   (script:New-FakeRestorePoint -ObjectId ([guid]::NewGuid()) -BackupSize 4GB) )
+            } else { @() }
+        }
+        Get-VhcJob
+        ($script:CapturedJobRows | Where-Object { $_.Name -eq 'MixedFileJob' }).OnDiskGB | Should -Be 14
+    }
+
+    It 'keeps readable storage and source sizes after a GetStorage failure for <TypeToString> (#199)' -ForEach @(
+        @{ TypeToString = 'VMware Backup' }
+        @{ TypeToString = 'Entra ID Backup' }
+    ) {
+        $Job = script:New-FakeJob -Name 'MixedStorageJob' -TypeToString $TypeToString -LastBackup ([PSCustomObject]@{ Id = [guid]::NewGuid() })
+        $Broken = script:New-FakeRestorePoint -Name 'BrokenPoint' -Type 'Full' -SourceJob $Job -StorageId ([guid]::Empty) -ApproxSize 5GB
+        $Broken | Add-Member -MemberType ScriptMethod -Name GetStorage -Force -Value {
+            throw "Storage with id '00000000-0000-0000-0000-000000000000' was not found"
+        }
+        $Shared = [guid]::NewGuid()
+        $Points = @(
+            (script:New-FakeRestorePoint -SourceJob $Job -StorageId $Shared -BackupSize 2GB -ApproxSize 3GB)
+            $Broken
+            (script:New-FakeRestorePoint -SourceJob $Job -StorageId $Shared -BackupSize 2GB -ApproxSize 4GB)
+            (script:New-FakeRestorePoint -SourceJob $Job -BackupSize 4GB -ApproxSize 6GB)
+        )
+        Mock Get-VBRJob -MockWith { @($Job) }
+        Mock Get-VBRRestorePoint -MockWith { $Points }
+
+        Get-VhcJob
+
+        $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq 'MixedStorageJob' }
+        $Row.OnDiskGB | Should -Be 6
+        $Row.OriginalSize | Should -Be 18GB
+        Should -Invoke Write-LogFile -Exactly -Times 1 -ParameterFilter {
+            $LogLevel -eq 'WARNING' -and $Message -like '*MixedStorageJob*BrokenPoint*Storage with id*was not found*'
+        }
+    }
+
+    It 'warns for every unreadable restore point with ApproxSize <ApproxSize> (#199)' -ForEach @(
+        @{ ApproxSize = 0; ExpectedSourceSize = 0 }
+        @{ ApproxSize = 5GB; ExpectedSourceSize = 10GB }
+    ) {
+        $Job = script:New-FakeJob -Name 'Entra ID Tenant Backup' -TypeToString 'Entra ID Backup'
+        $Points = @(
+            (script:New-FakeRestorePoint -Name 'FirstPoint' -Type 'Full' -SourceJob $Job -StorageId ([guid]::Empty) -ApproxSize $ApproxSize)
+            (script:New-FakeRestorePoint -Name 'SecondPoint' -Type 'Full' -SourceJob $Job -StorageId ([guid]::Empty) -ApproxSize $ApproxSize)
+        )
+        foreach ($Point in $Points) {
+            $Point | Add-Member -MemberType ScriptMethod -Name GetStorage -Force -Value {
+                throw "Storage with id '00000000-0000-0000-0000-000000000000' was not found"
+            }
+        }
+        Mock Get-VBRJob -MockWith { @($Job) }
+        Mock Get-VBRRestorePoint -MockWith { $Points }
+
+        Get-VhcJob
+
+        $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq 'Entra ID Tenant Backup' }
+        $Row.OnDiskGB | Should -Be 0
+        $Row.OriginalSize | Should -Be $ExpectedSourceSize
+        Should -Invoke Write-LogFile -Exactly -Times 1 -ParameterFilter {
+            $LogLevel -eq 'WARNING' -and $Message -like '*Entra ID Tenant Backup*FirstPoint*Storage with id*was not found*'
+        }
+        Should -Invoke Write-LogFile -Exactly -Times 1 -ParameterFilter {
+            $LogLevel -eq 'WARNING' -and $Message -like '*Entra ID Tenant Backup*SecondPoint*Storage with id*was not found*'
+        }
+    }
+
+    It 'logs how many backup files a job''s restore points are in (#315)' {
+        $Shared = [guid]::NewGuid()
+        Mock Get-VBRJob -MockWith {
+            @( (script:New-FakeJob -Name 'LogJob' -TypeToString 'VMware Backup' -LastBackup ([PSCustomObject]@{ Id = [guid]::NewGuid() })) )
+        }
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -ne $Backup) {
+                @( (script:New-FakeRestorePoint -BackupSize 1GB -StorageId $Shared),
+                   (script:New-FakeRestorePoint -BackupSize 1GB -StorageId $Shared) )
+            } else { @() }
+        }
+        Get-VhcJob
+        Should -Invoke Write-LogFile -ParameterFilter { $Message -like "Job: LogJob - 2 restore points in 1 backup files*" }
+    }
+
     It 'falls back to the per-job method for every job when the sweep itself throws' {
         Mock Get-VBRJob -MockWith {
             @(
@@ -746,8 +856,14 @@ Describe 'Performance gate: sweep triggers on unrecognized job types' {
                 (script:New-FakeJob -Name 'MorpheusJob' -TypeToString 'HPE Morpheus VME Backup' -LastBackup ([PSCustomObject]@{ Id = [guid]::NewGuid() }))
             )
         }
+        # The bulk call throws and the per-backup fallback is unavailable
+        # (Get-VBRBackup throws once the bulk call has), so the sweep is
+        # disabled and every job takes the per-job method.
+        $script:BulkSweepThrew = $false
+        Mock Get-VBRBackup -MockWith { if ($script:BulkSweepThrew) { throw 'Simulated Get-VBRBackup failure' } else { @() } }
         Mock Get-VBRRestorePoint -MockWith {
             if ($null -eq $Backup) {
+                $script:BulkSweepThrew = $true
                 throw 'Simulated sweep failure'
             } else {
                 @( (script:New-FakeRestorePoint -ObjectId ([guid]'12121212-1212-1212-1212-121212121212') -ApproxSize 9GB -BackupSize 6GB) )
@@ -807,8 +923,13 @@ Describe 'Sweep resilience: a logging failure does not disable the sweep' {
         Mock Write-LogFile -MockWith {
             if ($Message -match 'Restore point sweep failed') { throw 'Simulated logging failure' }
         }
+        # The sweep now falls back to per-backup reads when the bulk call
+        # throws, so the outer catch is only reached if Get-VBRBackup fails too.
+        $script:BulkSweepThrew = $false
+        Mock Get-VBRBackup -MockWith { if ($script:BulkSweepThrew) { throw 'Simulated Get-VBRBackup failure' } else { @() } }
         Mock Get-VBRRestorePoint -MockWith {
             if ($null -eq $Backup) {
+                $script:BulkSweepThrew = $true
                 throw 'Simulated sweep failure'
             } else {
                 @( (script:New-FakeRestorePoint -ObjectId ([guid]'73737373-7373-7373-7373-737373737373') -ApproxSize 9GB -BackupSize 6GB) )
@@ -817,6 +938,106 @@ Describe 'Sweep resilience: a logging failure does not disable the sweep' {
         { Get-VhcJob } | Should -Not -Throw
         $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq 'RealJob' }
         $Row.OnDiskGB | Should -Be 6
+    }
+}
+
+# ---------------------------------------------------------------------------
+# Sweep resilience: one backup whose restore points cannot be read (e.g. it
+# points at a deleted repository) must not disable the sweep for the server.
+# ---------------------------------------------------------------------------
+Describe 'Sweep resilience: a broken backup does not disable the sweep' {
+
+    BeforeEach {
+        $script:CapturedJobRows = @()
+        $script:LogEntries = [System.Collections.Generic.List[object]]::new()
+        $script:BrokenRepositoryReferences = [System.Collections.Generic.List[PSCustomObject]]::new()
+        $script:BadBackup  = [PSCustomObject]@{ Name = 'BrokenRepoBackup' }
+        $script:GoodBackup = [PSCustomObject]@{ Name = 'HealthyBackup' }
+        Mock Write-LogFile -MockWith { $script:LogEntries.Add([PSCustomObject]@{ Message = $Message; Level = $LogLevel }) }
+        Mock Get-VBRJob                    -MockWith { @() }
+        Mock Get-VBRConfigurationBackupJob -MockWith { $null }
+        Mock Invoke-VhciJobSubCollectors   -MockWith { }
+        Mock Add-VhciModuleError           -MockWith { }
+        Mock Export-VhciCsv -MockWith {
+            if ($FileName -eq '_Jobs.csv' -and $InputObject) {
+                $script:CapturedJobRows += @($InputObject)
+            }
+        }
+    }
+
+    It 'sweeps the healthy backup, warns about the broken one, and logs no sweep-failed ERROR' {
+        Mock Get-VBRBackup -MockWith { @($script:BadBackup, $script:GoodBackup) }
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -eq $Backup) { throw 'Unable to find repository id 280cd331-b099-4617-b59b-7488ad8d6046' }
+            if ($Backup.Name -eq 'BrokenRepoBackup') { throw 'Unable to find repository id 280cd331-b099-4617-b59b-7488ad8d6046' }
+            @(
+                (script:New-FakeRestorePoint -BackupId ([guid]'aaaaaaaa-0000-0000-0000-000000000001') -ThrowOnGetSourceJob),
+                (script:New-FakeRestorePoint -BackupId ([guid]'aaaaaaaa-0000-0000-0000-000000000001') -ThrowOnGetSourceJob)
+            )
+        }
+        Get-VhcJob -Experiments
+
+        $script:VhcOrphanedSupersededCache.SweepRan | Should -BeTrue
+        @($script:LogEntries | Where-Object { $_.Message -match 'Restore point sweep failed' }).Count | Should -Be 0
+        Should -Invoke Add-VhciModuleError -Times 0 -Exactly
+        $Warn = @($script:LogEntries | Where-Object { $_.Level -eq 'WARNING' -and $_.Message -match "Backup 'BrokenRepoBackup' references repository 280cd331-b099-4617-b59b-7488ad8d6046, which no longer exists" })
+        $Warn.Count | Should -Be 1
+        @($script:LogEntries | Where-Object { $_.Level -eq 'WARNING' -and $_.Message -match 'Reading them backup by backup instead' }).Count | Should -Be 1
+        @($script:LogEntries | Where-Object { $_.Message -match 'Restore point sweep: \d+ms elapsed, 2 restore points' }).Count | Should -Be 1
+    }
+
+    It 'keeps the bulk call count at one when the bulk call succeeds' {
+        Mock Get-VBRBackup -MockWith { @($script:GoodBackup) }
+        Mock Get-VBRRestorePoint -MockWith { @() }
+        Get-VhcJob -Experiments
+
+        Should -Invoke Get-VBRRestorePoint -Times 1 -Exactly -ParameterFilter { $null -eq $Backup }
+        Should -Invoke Get-VBRRestorePoint -Times 0 -Exactly -ParameterFilter { $null -ne $Backup }
+        @($script:LogEntries | Where-Object { $_.Message -match 'retrying one backup at a time' }).Count | Should -Be 0
+    }
+
+    It 'keeps the original failure behaviour when Get-VBRBackup also throws' {
+        # Get-VBRBackup is also called outside the sweep; only throw once the
+        # bulk restore-point call has, so the sweep's own fallback is what fails.
+        $script:BulkSweepThrew = $false
+        Mock Get-VBRBackup -MockWith { if ($script:BulkSweepThrew) { throw 'Simulated Get-VBRBackup failure' } else { @() } }
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -eq $Backup) { $script:BulkSweepThrew = $true; throw 'Simulated sweep failure' } else { @() }
+        }
+        { Get-VhcJob -Experiments } | Should -Not -Throw
+
+        $script:VhcOrphanedSupersededCache.SweepRan | Should -BeFalse
+        $script:VhcOrphanedSupersededCache.CandidateGroups.Count | Should -Be 0
+        $Err = @($script:LogEntries | Where-Object { $_.Level -eq 'ERROR' -and $_.Message -match 'Restore point sweep failed: Simulated Get-VBRBackup failure' })
+        $Err.Count | Should -Be 1
+        Should -Invoke Add-VhciModuleError -Times 1 -Exactly -ParameterFilter { $CollectorName -eq 'Jobs' }
+    }
+
+    It 'fails the sweep when the per-backup fallback reads no backup at all' {
+        Mock Get-VBRBackup -MockWith { @($script:BadBackup) }
+        Mock Get-VBRRestorePoint -MockWith { throw 'Unable to find repository id 280cd331-b099-4617-b59b-7488ad8d6046' }
+        { Get-VhcJob -Experiments } | Should -Not -Throw
+
+        $script:VhcOrphanedSupersededCache.SweepRan | Should -BeFalse
+        $Err = @($script:LogEntries | Where-Object { $_.Level -eq 'ERROR' -and $_.Message -match 'Restore point sweep failed: Unable to find repository id 280cd331' })
+        $Err.Count | Should -Be 1
+        Should -Invoke Add-VhciModuleError -Times 1 -Exactly -ParameterFilter { $CollectorName -eq 'Jobs' }
+    }
+
+    It 'skips a restore point with no BackupId instead of aborting the sweep' {
+        Mock Get-VBRBackup -MockWith { @() }
+        Mock Get-VBRRestorePoint -MockWith {
+            $NoId = [PSCustomObject]@{ Name = 'NoBackupId'; BackupId = $null; ObjectId = [guid]::NewGuid() }
+            @(
+                $NoId,
+                (script:New-FakeRestorePoint -BackupId ([guid]'bbbbbbbb-0000-0000-0000-000000000001') -ThrowOnGetSourceJob)
+            )
+        }
+        Get-VhcJob -Experiments
+
+        $script:VhcOrphanedSupersededCache.SweepRan | Should -BeTrue
+        @($script:LogEntries | Where-Object { $_.Message -match 'Restore point sweep failed' }).Count | Should -Be 0
+        @($script:LogEntries | Where-Object { $_.Level -eq 'WARNING' -and $_.Message -match '1 restore point\(s\) had no BackupId' }).Count | Should -Be 1
     }
 }
 
@@ -1143,7 +1364,7 @@ Describe 'Tier 2: gated name-based fallback' {
                 )
             } else { @() }
         }
-        Get-VhcJob
+        Get-VhcJob -Experiments
         $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq 'HPE Morpheus - Windows - Linux' }
         $Row.OnDiskGB | Should -Be 72.99
     }
@@ -1277,7 +1498,7 @@ Describe 'Tier 3: Backup Copy chains attributed by BackupId through GetLastBacku
         Mock Get-VBRJob -MockWith { @($VmJob) }
         Mock Get-VBRRestorePoint -MockWith { @($Point) }
 
-        Get-VhcJob | Out-Null
+        Get-VhcJob -Experiments | Out-Null
 
         @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'Unresolved' }) | Should -HaveCount 1
         $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq 'VMware - Prod' }
@@ -1454,7 +1675,7 @@ Describe 'Parent backup JobId is preferred over a name match (#270)' {
         Mock Get-VBRJob -MockWith { @($Job) }
         Mock Get-VBRRestorePoint -MockWith { @($Current, $Old) }
 
-        Get-VhcJob | Out-Null
+        Get-VhcJob -Experiments | Out-Null
 
         ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Job A' }).OnDiskGB | Should -Be 40
         $Suppressed = @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'Tier2Suppressed' })
@@ -1490,7 +1711,7 @@ Describe 'Parent backup JobId is preferred over a name match (#270)' {
             if ($null -eq $Backup) { @($OwnPoint, $ByName) } else { @($ByName) }
         }
 
-        Get-VhcJob | Out-Null
+        Get-VhcJob -Experiments | Out-Null
 
         ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Copy X' }).OnDiskGB | Should -Be 20
         @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'Tier2Suppressed' }) | Should -HaveCount 1
@@ -1504,7 +1725,7 @@ Describe 'Parent backup JobId is preferred over a name match (#270)' {
         Mock Get-VBRJob -MockWith { @($Job, $CopyJob) }
         Mock Get-VBRRestorePoint -MockWith { @($Current, $Old) }
 
-        Get-VhcJob | Out-Null
+        Get-VhcJob -Experiments | Out-Null
 
         @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'Tier2Suppressed' }) | Should -HaveCount 1
         Should -Invoke Get-VBRRestorePoint -Times 0 -Exactly -ParameterFilter { $null -ne $Backup }
@@ -1522,7 +1743,7 @@ Describe 'Parent backup JobId is preferred over a name match (#270)' {
             else { @($OwnX) }
         }
 
-        Get-VhcJob | Out-Null
+        Get-VhcJob -Experiments | Out-Null
 
         ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Copy Y2' }).OnDiskGB | Should -Be 0
         ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Copy X2' }).OnDiskGB | Should -Be 20
@@ -1744,7 +1965,7 @@ Describe 'BackupId grouping (ADR 0023): one lookup per group, applied to every r
                 )
             } else { @() }
         }
-        Get-VhcJob
+        Get-VhcJob -Experiments
         $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq 'HPE Morpheus - Windows - Linux' }
         $Row.OnDiskGB | Should -Be 72.99
     }
@@ -1858,7 +2079,7 @@ Describe 'Orphaned/Superseded cache: sweep group retention' {
             } else { @() }
         }
 
-        Get-VhcJob | Out-Null
+        Get-VhcJob -Experiments | Out-Null
 
         $suppressed = $script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'Tier2Suppressed' }
         $suppressed | Should -HaveCount 1
@@ -1866,11 +2087,7 @@ Describe 'Orphaned/Superseded cache: sweep group retention' {
         $suppressed[0].RestorePoints[0].Name | Should -Be 'WindowsAgent08'
     }
 
-    # SKIPPED (2026-08-26): Get-VhcJob.ps1 currently forces $NeedsSweep =
-    # $true unconditionally (temporary override - see that file's comment
-    # near $KnownSafeJobTypes), so SweepRan is never $false right now.
-    # Re-enable when that override is reverted.
-    It 'sets SweepRan to $false when the environment needs no sweep at all' -Skip {
+    It 'sets SweepRan to $false when the environment needs no sweep at all' {
         $FakeJob = script:New-FakeJob -Name 'VMware - Safe' -TypeToString 'VMware Backup' -LastBackup $null
         Mock Get-VBRJob -MockWith { @($FakeJob) }
 
@@ -1919,14 +2136,12 @@ Describe 'Stale-ObjectId guard: GetObjectsInJob() cross-reference' {
     }
 
     # SKIPPED (2026-08-26): this fixture only mocks Get-VBRRestorePoint's
-    # non-sweep (-Backup) call signature. Get-VhcJob.ps1 currently forces
-    # $NeedsSweep = $true unconditionally (temporary override - see that
-    # file's comment near $KnownSafeJobTypes), so this job now takes the
-    # unscoped sweep branch instead, which this mock returns @() for - the
-    # guard logic itself is still exercised and passing via the dedicated
-    # sweep-path test below ('...via the sweep path too'). Re-enable (or
-    # rewire this fixture to also populate $RestorePointsByJob) when the
-    # override is reverted.
+    # non-sweep (-Backup) call signature. The stale-ObjectId guard now runs
+    # only with -Experiments, which forces the sweep, so a stale-object job
+    # always takes the unscoped sweep branch (this mock returns @() for it)
+    # and the guard is covered by the dedicated sweep-path test below
+    # ('...via the sweep path too'). Rewire this fixture to also populate
+    # $RestorePointsByJob before re-enabling.
     It 'excludes a stale ObjectId from CalculatedOriginalSize and TotalOnDiskGB, caches it as StaleObject' -Skip {
         $CurrentId = [guid]'44444444-4444-4444-4444-444444444444'
         $StaleId   = [guid]'55555555-5555-5555-5555-555555555555'
@@ -1957,9 +2172,9 @@ Describe 'Stale-ObjectId guard: GetObjectsInJob() cross-reference' {
         $stale[0].RestorePoints[0].ObjectId | Should -Be $StaleId
     }
 
-    # SKIPPED (2026-08-26): same non-sweep-only fixture limitation as above
-    # - see the $NeedsSweep override note there.
-    It 'excludes the vApp container restore point (not the real VMs) when GetObjectsInJob() returns a Vapp-typed container' -Skip {
+    # The vApp-container exclusion (#193) is not behind -Experiments, so this
+    # runs on the non-sweep path with the switch off.
+    It 'excludes the vApp container restore point (not the real VMs) when GetObjectsInJob() returns a Vapp-typed container' {
         # Live-lab-confirmed shape (VBR v13, 'VMware Cloud Director - vApp
         # Backup'): GetObjectsInJob() returns exactly ONE CObjectInJob entry
         # for the vApp container itself (Object.Type = 'Vapp', a
@@ -2008,7 +2223,7 @@ Describe 'Stale-ObjectId guard: GetObjectsInJob() cross-reference' {
     }
 
     # SKIPPED (2026-08-26): same non-sweep-only fixture limitation - see the
-    # $NeedsSweep override note above.
+    # -Experiments note above.
     It 'excludes nothing when GetObjectsInJob() matches zero restore points (Cloud Director vApp-container signature, no container RP present)' -Skip {
         $VappContainerId = [guid]'66666666-6666-6666-6666-666666666666'
         $RealVm1 = [guid]'77777777-7777-7777-7777-777777777777'
@@ -2065,7 +2280,7 @@ Describe 'Stale-ObjectId guard: GetObjectsInJob() cross-reference' {
             if ($null -eq $Backup) { @($CurrentPoint, $StalePoint) } else { @() }
         }
 
-        Get-VhcJob | Out-Null
+        Get-VhcJob -Experiments | Out-Null
 
         $job = $script:CapturedJobRows | Where-Object { $_.Name -eq 'HPE Morpheus - Sweep' }
         [double]$job.OnDiskGB | Should -BeGreaterThan 49
@@ -2079,8 +2294,145 @@ Describe 'Stale-ObjectId guard: GetObjectsInJob() cross-reference' {
         $stale[0].RestorePoints[0].Name | Should -Be 'STALE'
     }
 
+    It 'keeps a file shared by an active and a removed VM with the job, and records it as active (#315)' {
+        $CurrentId = [guid]'99999999-9999-9999-9999-999999999981'
+        $StaleId   = [guid]'99999999-9999-9999-9999-999999999982'
+        $Shared    = [guid]'99999999-9999-9999-9999-999999999983'
+        $FakeJob = script:New-FakeJob -Name 'Shared - Sweep' -TypeToString 'HPE Morpheus VME Backup' -ObjectsInJobIds @($CurrentId)
+        Mock Get-VBRJob -MockWith { @($FakeJob) }
+        $CurrentPoint = script:New-FakeRestorePoint -Name 'CURRENT' -ObjectId $CurrentId -BackupSize 50GB -StorageId $Shared -SourceJob $FakeJob
+        $StalePoint   = script:New-FakeRestorePoint -Name 'STALE'   -ObjectId $StaleId   -BackupSize 50GB -StorageId $Shared -SourceJob $FakeJob
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -eq $Backup) { @($CurrentPoint, $StalePoint) } else { @() }
+        }
+
+        Get-VhcJob -Experiments | Out-Null
+
+        ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Shared - Sweep' }).OnDiskGB | Should -Be 50
+        $script:VhcOrphanedSupersededCache.ActiveStorageIds.Contains($Shared.ToString()) | Should -BeTrue
+    }
+
+    It 'known bug: R2 - does not flag VMs that live only inside a container job object (host/folder/tag/cluster) as StaleObject' {
+        # known bug: R2 - the stale-ObjectId guard compared against the raw GetObjectsInJob() list (fixed: a non-leaf or unknown entry type disables the partition for that job, ADR 0034)
+        #
+        # Shape: a job with ONE explicit VM plus ONE container object (a host,
+        # folder, tag or cluster). The container's members are backed up daily
+        # but are not ObjectIds in GetObjectsInJob(), so VM2/VM3 look stale
+        # while being written today. VM1 matches, so MatchedAny is true and the
+        # zero-overlap guard (ADR 0024) does not switch the check off.
+        #
+        # NOT VERIFIED against a real SDK: this models the container as one
+        # CObjectInJob entry (ObjectId = the container's own id, no expansion
+        # to nested VMs), the only shape ADR 0021/0024 confirmed live, and
+        # that was for a VMware Cloud Director vApp. The Object.Type string
+        # 'Host' below is a placeholder; the real type names for host, folder,
+        # tag and cluster entries are unknown. ADR 0024 / the code comment at
+        # ~457 say other dynamic-scope types are "deliberately left uncovered
+        # without live evidence". Plan scenarios S9/S10 settle this on zbook.
+        $Vm1Id       = [guid]'a2000000-0000-0000-0000-000000000001'
+        $Vm2Id       = [guid]'a2000000-0000-0000-0000-000000000002'
+        $Vm3Id       = [guid]'a2000000-0000-0000-0000-000000000003'
+        $ContainerId = [guid]'a2000000-0000-0000-0000-0000000000ff'
+        $FakeJob = script:New-FakeJob -Name 'Hyper-V - Host + VM' -TypeToString 'Hyper-V Backup' -ObjectsInJobIds @($Vm1Id, $ContainerId)
+        $FakeJob | Add-Member -MemberType ScriptMethod -Name GetObjectsInJob -Value {
+            @(
+                [PSCustomObject]@{ ObjectId = $Vm1Id;       Object = [PSCustomObject]@{ Type = 'Vm' } }
+                [PSCustomObject]@{ ObjectId = $ContainerId; Object = [PSCustomObject]@{ Type = 'Host' } }
+            )
+        }.GetNewClosure() -Force
+        Mock Get-VBRJob -MockWith { @($FakeJob) }
+        $Now = [datetime]::UtcNow
+        $Vm1 = script:New-FakeRestorePoint -Name 'vm1' -ObjectId $Vm1Id -ApproxSize 100GB -BackupSize 30GB -SourceJob $FakeJob -CreationTimeUtc $Now
+        $Vm2 = script:New-FakeRestorePoint -Name 'vm2' -ObjectId $Vm2Id -ApproxSize 100GB -BackupSize 30GB -SourceJob $FakeJob -CreationTimeUtc $Now
+        $Vm3 = script:New-FakeRestorePoint -Name 'vm3' -ObjectId $Vm3Id -ApproxSize 100GB -BackupSize 30GB -SourceJob $FakeJob -CreationTimeUtc $Now
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -eq $Backup) { @($Vm1, $Vm2, $Vm3) } else { @() }
+        }
+
+        Get-VhcJob -Experiments | Out-Null
+
+        $job = $script:CapturedJobRows | Where-Object { $_.Name -eq 'Hyper-V - Host + VM' }
+        $stale = @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'StaleObject' })
+        # Expected: no StaleObject candidates and all 90 GB on disk. Actual on dev: VM2 and VM3 are StaleObject, 30 GB.
+        @($stale.RestorePoints.Name) | Should -BeNullOrEmpty
+        [double]$job.OnDiskGB | Should -BeGreaterThan 89
+    }
+
+    # R2 membership rule (ADR 0034). Fixture: VM1 is an explicit entry; VM2 is
+    # backed up but has no entry of its own. The extra entry's Object.Type is
+    # the variable. Which Object.Type strings real VBR uses for hosts,
+    # folders, clusters, tags, protection groups and agent computers is
+    # unverified (plan S9/S10); the set below only pins the rule.
+    It 'R2: <Case> entry <Type> => partition <Expect>' -ForEach @(
+        @{ Case = 'extra explicit VM'; Type = 'Vm';         Expect = 'stays on: VM2 is StaleObject' }
+        @{ Case = 'extra explicit VM'; Type = 'vm';         Expect = 'stays on: VM2 is StaleObject' }
+        @{ Case = 'vApp container';    Type = 'Vapp';       Expect = 'off' }
+        @{ Case = 'host container';    Type = 'Host';       Expect = 'off' }
+        @{ Case = 'folder container';  Type = 'Folder';     Expect = 'off' }
+        @{ Case = 'unknown type';      Type = 'SomethingNew'; Expect = 'off' }
+        @{ Case = 'missing type';      Type = $null;        Expect = 'off' }
+    ) {
+        $Vm1Id = [guid]'a3000000-0000-0000-0000-000000000001'
+        $Vm2Id = [guid]'a3000000-0000-0000-0000-000000000002'
+        $ExtraId = [guid]'a3000000-0000-0000-0000-0000000000ff'
+        $ExtraType = $Type
+        $FakeJob = script:New-FakeJob -Name 'R2 membership' -TypeToString 'Hyper-V Backup' -ObjectsInJobIds @($Vm1Id, $ExtraId)
+        $FakeJob | Add-Member -MemberType ScriptMethod -Name GetObjectsInJob -Value {
+            @(
+                [PSCustomObject]@{ ObjectId = $Vm1Id;   Object = [PSCustomObject]@{ Type = 'Vm' } }
+                [PSCustomObject]@{ ObjectId = $ExtraId; Object = $(if ($null -eq $ExtraType) { $null } else { [PSCustomObject]@{ Type = $ExtraType } }) }
+            )
+        }.GetNewClosure() -Force
+        Mock Get-VBRJob -MockWith { @($FakeJob) }
+        $Now = [datetime]::UtcNow
+        $P1 = script:New-FakeRestorePoint -Name 'vm1' -ObjectId $Vm1Id -ApproxSize 100GB -BackupSize 30GB -SourceJob $FakeJob -CreationTimeUtc $Now
+        $P2 = script:New-FakeRestorePoint -Name 'vm2' -ObjectId $Vm2Id -ApproxSize 100GB -BackupSize 30GB -SourceJob $FakeJob -CreationTimeUtc $Now
+        Mock Get-VBRRestorePoint -MockWith { if ($null -eq $Backup) { @($P1, $P2) } else { @() } }
+
+        Get-VhcJob -Experiments | Out-Null
+
+        $job = $script:CapturedJobRows | Where-Object { $_.Name -eq 'R2 membership' }
+        $stale = @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'StaleObject' })
+        if ($Expect -eq 'off') {
+            $stale | Should -HaveCount 0
+            [double]$job.OnDiskGB | Should -BeGreaterThan 59
+        } else {
+            @($stale.RestorePoints.Name) | Should -Be @('vm2')
+            [double]$job.OnDiskGB | Should -BeLessThan 31
+        }
+    }
+
+    It 'R2: a job whose GetObjectsInJob() entries are all leaf VMs still partitions stale objects' {
+        $CurrentId = [guid]'a4000000-0000-0000-0000-000000000001'
+        $StaleId   = [guid]'a4000000-0000-0000-0000-000000000002'
+        $FakeJob = script:New-FakeJob -Name 'R2 all leaf' -TypeToString 'Hyper-V Backup' -ObjectsInJobIds @($CurrentId)
+        Mock Get-VBRJob -MockWith { @($FakeJob) }
+        $P1 = script:New-FakeRestorePoint -Name 'current' -ObjectId $CurrentId -ApproxSize 100GB -BackupSize 30GB -SourceJob $FakeJob
+        $P2 = script:New-FakeRestorePoint -Name 'stale'   -ObjectId $StaleId   -ApproxSize 100GB -BackupSize 30GB -SourceJob $FakeJob
+        Mock Get-VBRRestorePoint -MockWith { if ($null -eq $Backup) { @($P1, $P2) } else { @() } }
+
+        Get-VhcJob -Experiments | Out-Null
+
+        $stale = @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'StaleObject' })
+        @($stale.RestorePoints.Name) | Should -Be @('stale')
+    }
+
+    It 'R2: a job whose GetObjectsInJob() throws is not partitioned' {
+        $CurrentId = [guid]'a5000000-0000-0000-0000-000000000001'
+        $StaleId   = [guid]'a5000000-0000-0000-0000-000000000002'
+        $FakeJob = script:New-FakeJob -Name 'R2 throws' -TypeToString 'Hyper-V Backup' -ObjectsInJobIds @($CurrentId) -ThrowOnGetObjectsInJob
+        Mock Get-VBRJob -MockWith { @($FakeJob) }
+        $P1 = script:New-FakeRestorePoint -Name 'a' -ObjectId $CurrentId -SourceJob $FakeJob
+        $P2 = script:New-FakeRestorePoint -Name 'b' -ObjectId $StaleId   -SourceJob $FakeJob
+        Mock Get-VBRRestorePoint -MockWith { if ($null -eq $Backup) { @($P1, $P2) } else { @() } }
+
+        Get-VhcJob -Experiments | Out-Null
+
+        @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'StaleObject' }) | Should -HaveCount 0
+    }
+
     # SKIPPED (2026-08-26): same non-sweep-only fixture limitation - see the
-    # $NeedsSweep override note above.
+    # -Experiments note above.
     It 'treats a restore point with a null ObjectId as active (uncertain, so not excluded) without aborting the job''s size calc' -Skip {
         # Regression guard for the same class of bug this file already
         # pins elsewhere (e.g. "skips a restore point whose resolved job
@@ -2126,7 +2478,7 @@ Describe 'Stale-ObjectId guard: GetObjectsInJob() cross-reference' {
     }
 
     # SKIPPED (2026-08-26): same non-sweep-only fixture limitation - see the
-    # $NeedsSweep override note above. This test's own name ("...on the
+    # -Experiments note above. This test's own name ("...on the
     # non-sweep path") is exactly the path currently bypassed.
     It 'guards against a null $Job.Id when caching a StaleObject entry on the non-sweep path' -Skip {
         # Same failure class as the null-RestorePoint.ObjectId guard above,
@@ -2518,7 +2870,7 @@ Describe 'Candidate grouping keeps a backup chain whole (#221 premise)' {
         # Newest first and interleaved with another BackupId's point.
         Mock Get-VBRRestorePoint -MockWith { @($Newest, $Other, $Old, $Mid) }
 
-        Get-VhcJob | Out-Null
+        Get-VhcJob -Experiments | Out-Null
 
         $Candidates = @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'Unresolved' })
         $Candidates | Should -HaveCount 2
@@ -2546,11 +2898,35 @@ Describe 'Candidate grouping keeps a backup chain whole (#221 premise)' {
         $Resolves = script:New-FakeRestorePoint -Name 'recent'       -BackupId $BackupId -CreationTimeUtc ([datetime]::UtcNow.AddHours(-1)) -SourceJob $script:VmJob
         Mock Get-VBRRestorePoint -MockWith { @($Throws, $Resolves) }
 
-        Get-VhcJob | Out-Null
+        Get-VhcJob -Experiments | Out-Null
 
         $Candidates = @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'Unresolved' })
         $Candidates | Should -HaveCount 1
         @($Candidates[0].RestorePoints).Name | Sort-Object | Should -Be @('first-throws', 'recent')
+    }
+
+    It 'R3 visibility: every resolved group is recorded in the cache so the classifier can see a resolved sibling chain' {
+        # Two chains share a parent backup name; the VM chain is unplaced
+        # (Unresolved), the agent chain resolves by tier 1 to a live job. The
+        # unplaced chain is a candidate; the resolved chain goes into the
+        # job's own restore points AND into Cache.ResolvedGroups (no extra SDK
+        # call), so the parent-level recency check can see it.
+        $BackupVm    = [guid]'c1000000-0000-0000-0000-0000000000a1'
+        $BackupAgent = [guid]'c1000000-0000-0000-0000-0000000000a2'
+        $LiveJob = script:New-FakeJob -Name 'BackupCopy - Prod' -JobType 'Backup' -TypeToString 'VMware Backup' -LastBackup ([PSCustomObject]@{ Name = 'BackupCopy - Prod' })
+        $OldVm     = script:New-FakeRestorePoint -Name 'old-vm'     -BackupId $BackupVm    -CreationTimeUtc ([datetime]::UtcNow.AddDays(-90)) -ThrowOnGetSourceJob -BackupParentOrThisName 'Gone'
+        $LiveAgent = script:New-FakeRestorePoint -Name 'live-agent' -BackupId $BackupAgent -CreationTimeUtc ([datetime]::UtcNow.AddHours(-2)) -SourceJob $LiveJob
+        Mock Get-VBRJob -MockWith { @($LiveJob) }
+        Mock Get-VBRRestorePoint -MockWith { if ($null -eq $Backup) { @($OldVm, $LiveAgent) } else { @() } }
+
+        Get-VhcJob -Experiments | Out-Null
+
+        $names = @($script:VhcOrphanedSupersededCache.CandidateGroups.RestorePoints.Name)
+        $names | Should -Contain 'old-vm'
+        $names | Should -Not -Contain 'live-agent'
+        $resolved = @($script:VhcOrphanedSupersededCache.ResolvedGroups | ForEach-Object { $_ } | ForEach-Object { $_.Name })
+        $resolved | Should -Contain 'live-agent'
+        $resolved | Should -Not -Contain 'old-vm'
     }
 
     It 'places every restore point in exactly one destination across mixed Unresolved, tier-1 and tier-2 groups' {
@@ -2565,7 +2941,7 @@ Describe 'Candidate grouping keeps a backup chain whole (#221 premise)' {
         }
         Mock Get-VBRRestorePoint -MockWith { @($Points | Sort-Object { Get-Random }) }
 
-        Get-VhcJob | Out-Null
+        Get-VhcJob -Experiments | Out-Null
 
         $Candidates = @($script:VhcOrphanedSupersededCache.CandidateGroups)
         # One candidate per unresolvable BackupId (1, 2, 3); BackupId 0 went to the job.
@@ -2574,5 +2950,467 @@ Describe 'Candidate grouping keeps a backup chain whole (#221 premise)' {
             @($Candidate.RestorePoints.BackupId | Select-Object -Unique) | Should -HaveCount 1
         }
         @($Candidates.RestorePoints).Count | Should -Be 9
+    }
+}
+
+# ---------------------------------------------------------------------------
+# -Experiments: the Orphaned & Superseded Backups collection is benched unless
+# the switch is passed (VHC_EXPERIMENTS on the C# side). Off, job sizing must
+# follow the ADR 0022 allowlist gate and keep a removed object's restore
+# points in OnDiskGB and OriginalSize; on, the sweep is forced and the
+# StaleObject partition runs.
+# ---------------------------------------------------------------------------
+Describe 'Experiments switch gates the Orphaned/Superseded behaviour' {
+
+    BeforeEach {
+        $script:UnscopedCalls   = 0
+        $script:ScopedCalls     = 0
+        $script:CapturedJobRows = @()
+        $script:LogMessages     = [System.Collections.Generic.List[string]]::new()
+        $script:VhcOrphanedSupersededCache = $null
+        Mock Write-LogFile                 -MockWith { $script:LogMessages.Add($Message) }
+        Mock Get-VBRConfigurationBackupJob -MockWith { $null }
+        Mock Invoke-VhciJobSubCollectors   -MockWith { }
+        Mock Add-VhciModuleError           -MockWith { }
+        Mock Get-VBRBackup                 -MockWith { @() }
+        Mock Export-VhciCsv -MockWith {
+            if ($FileName -eq '_Jobs.csv' -and $InputObject) {
+                $script:CapturedJobRows += @($InputObject)
+            }
+        }
+
+        # A known-safe job (natural gate off) whose last backup still holds a
+        # restore point for an object that has since left the job.
+        $script:CurrentId = [guid]'44444444-4444-4444-4444-444444444444'
+        $script:StaleId   = [guid]'55555555-5555-5555-5555-555555555555'
+        $script:SafeJob   = script:New-FakeJob -Name 'VMware - Safe' -TypeToString 'VMware Backup' -ObjectsInJobIds @($script:CurrentId)
+        $script:CurrentPoint = script:New-FakeRestorePoint -Name 'CURRENT' -ObjectId $script:CurrentId -ApproxSize 150GB -BackupSize 50GB -SourceJob $script:SafeJob
+        $script:StalePoint   = script:New-FakeRestorePoint -Name 'STALE'   -ObjectId $script:StaleId   -ApproxSize 90GB  -BackupSize 30GB -SourceJob $script:SafeJob
+        $script:SafeJob | Add-Member -MemberType ScriptMethod -Name GetLastBackup -Value { [PSCustomObject]@{ Id = [guid]::NewGuid() } } -Force
+        Mock Get-VBRJob -MockWith { @($script:SafeJob) }
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -eq $Backup) {
+                $script:UnscopedCalls++
+                @($script:CurrentPoint, $script:StalePoint)
+            } else {
+                $script:ScopedCalls++
+                @($script:CurrentPoint, $script:StalePoint)
+            }
+        }
+    }
+
+    Context 'without -Experiments' {
+        It 'does not force the sweep: a known-safe job is sized from its own last backup' {
+            Get-VhcJob | Out-Null
+            $script:UnscopedCalls | Should -Be 0
+            $script:ScopedCalls   | Should -Be 1
+            $script:VhcOrphanedSupersededCache.SweepRan | Should -BeFalse
+        }
+
+        It 'writes no sweep summary line when the sweep does not run' {
+            Get-VhcJob | Out-Null
+            $script:LogMessages | Where-Object { $_ -match '^Restore point sweep:' } | Should -BeNullOrEmpty
+        }
+
+        It 'keeps the removed object in OnDiskGB and OriginalSize and caches no StaleObject' {
+            Get-VhcJob | Out-Null
+            $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq 'VMware - Safe' }
+            [double]$Row.OnDiskGB | Should -BeGreaterThan 79
+            [double]$Row.OnDiskGB | Should -BeLessThan 81
+            # Latest point per ObjectId, both objects: 150GB + 90GB.
+            $Row.OriginalSize | Should -Be 240GB
+            @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'StaleObject' }).Count | Should -Be 0
+        }
+
+        It 'still follows the natural gate for a non-allowlisted job type, without partitioning the removed object' {
+            $MorpheusJob = script:New-FakeJob -Name 'Morpheus' -TypeToString 'HPE Morpheus VME Backup' -ObjectsInJobIds @($script:CurrentId)
+            $script:CurrentPoint = script:New-FakeRestorePoint -Name 'CURRENT' -ObjectId $script:CurrentId -ApproxSize 150GB -BackupSize 50GB -SourceJob $MorpheusJob
+            $script:StalePoint   = script:New-FakeRestorePoint -Name 'STALE'   -ObjectId $script:StaleId   -ApproxSize 90GB  -BackupSize 30GB -SourceJob $MorpheusJob
+            Mock Get-VBRJob -MockWith { @($MorpheusJob) }
+            Get-VhcJob | Out-Null
+            $script:UnscopedCalls | Should -Be 1
+            $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq 'Morpheus' }
+            [double]$Row.OnDiskGB | Should -BeGreaterThan 79
+            $Row.OriginalSize | Should -Be 240GB
+            @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'StaleObject' }).Count | Should -Be 0
+        }
+    }
+
+    Context 'with -Experiments' {
+        It 'forces the sweep for a known-safe job and logs natural-gate=False, effective-gate=True' {
+            Get-VhcJob -Experiments | Out-Null
+            $script:UnscopedCalls | Should -Be 1
+            $script:VhcOrphanedSupersededCache.SweepRan | Should -BeTrue
+            $SweepLine = $script:LogMessages | Where-Object { $_ -match '^Restore point sweep:' } | Select-Object -Last 1
+            $SweepLine | Should -Match 'natural-gate=False'
+            $SweepLine | Should -Match 'effective-gate=True'
+        }
+
+        It 'partitions the removed object out of OnDiskGB and OriginalSize and caches it as StaleObject' {
+            Get-VhcJob -Experiments | Out-Null
+            $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq 'VMware - Safe' }
+            [double]$Row.OnDiskGB | Should -BeGreaterThan 49
+            [double]$Row.OnDiskGB | Should -BeLessThan 51
+            $Row.OriginalSize | Should -Be 150GB
+            $Stale = @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'StaleObject' })
+            $Stale | Should -HaveCount 1
+            $Stale[0].RestorePoints[0].Name | Should -Be 'STALE'
+        }
+    }
+}
+
+# ---------------------------------------------------------------------------
+# A backup references a repository that was deleted. Veeam then throws
+# "Unable to find repository id <guid>" from the unscoped Get-VBRRestorePoint
+# the global sweep uses. The customer's estate is what it is: the sweep must
+# keep every other backup, log a WARNING (not ERROR) naming the broken backup
+# and the repository id, and _Jobs.csv must still be written.
+# ---------------------------------------------------------------------------
+Describe 'Restore point sweep tolerates a backup whose repository no longer exists' {
+
+    BeforeEach {
+        $script:CapturedJobRows = @()
+        $script:BrokenRepositoryReferences = [System.Collections.Generic.List[PSCustomObject]]::new()
+        $script:MissingRepoMessage = 'Unable to find repository id 280cd331-b099-4617-b59b-7488ad8d6046'
+        Mock Write-LogFile                 -MockWith { }
+        Mock Get-VBRConfigurationBackupJob -MockWith { $null }
+        Mock Invoke-VhciJobSubCollectors   -MockWith { }
+        Mock Add-VhciModuleError           -MockWith { }
+        Mock Export-VhciCsv -MockWith {
+            if ($FileName -eq '_Jobs.csv' -and $InputObject) {
+                $script:CapturedJobRows += @($InputObject)
+            }
+        }
+
+        $script:GoodJob     = script:New-FakeJob -Name 'GoodJob' -TypeToString 'HPE Morpheus VME Backup'
+        $script:GoodBackup  = [PSCustomObject]@{ Name = 'GoodBackup'; Id = [guid]::NewGuid() }
+        $script:BadBackup   = [PSCustomObject]@{ Name = 'BadBackup';  Id = [guid]::NewGuid() }
+        $script:GoodPoint   = script:New-FakeRestorePoint -ObjectId ([guid]'55555555-5555-5555-5555-555555555555') -ApproxSize 20GB -BackupSize 9GB -SourceJob $script:GoodJob
+        $script:GoodPoint | Add-Member -MemberType NoteProperty -Name Id -Value ([guid]::NewGuid())
+
+        Mock Get-VBRJob    -MockWith { @($script:GoodJob) }
+        Mock Get-VBRBackup -MockWith { @($script:GoodBackup, $script:BadBackup) }
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -eq $Backup -or $Backup.Name -eq 'BadBackup') { throw $script:MissingRepoMessage }
+            @($script:GoodPoint)
+        }
+    }
+
+    It 'keeps the other backups and still writes _Jobs.csv' {
+        { Get-VhcJob } | Should -Not -Throw
+        $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq 'GoodJob' }
+        $Row | Should -Not -BeNullOrEmpty
+        $Row.OnDiskGB | Should -Be 9
+    }
+
+    It 'logs a WARNING naming the broken backup and the repository id, and no ERROR' {
+        Get-VhcJob | Out-Null
+        Should -Invoke Write-LogFile -ParameterFilter {
+            $LogLevel -eq 'WARNING' -and $Message -match "Backup 'BadBackup'" -and $Message -match '280cd331-b099-4617-b59b-7488ad8d6046'
+        }
+        Should -Invoke Write-LogFile -Times 0 -ParameterFilter { $LogLevel -eq 'ERROR' }
+        Should -Invoke Add-VhciModuleError -Times 0
+    }
+
+    It 'records the broken backup for the report' {
+        Get-VhcJob | Out-Null
+        $Entries = @($script:BrokenRepositoryReferences)
+        $Entries | Should -HaveCount 1
+        $Entries[0].ObjectType   | Should -Be 'Backup'
+        $Entries[0].ObjectName   | Should -Be 'BadBackup'
+        $Entries[0].RepositoryId | Should -Be '280cd331-b099-4617-b59b-7488ad8d6046'
+    }
+
+    It 'skips a backup that is encrypted or plug-in created with a WARNING naming it and the reason, and keeps the others' {
+        $script:EncryptedMessage = 'Cannot get restore points from backup EncryptedBackup, because it is encrypted or created by an enterprise application plug-in.'
+        $script:EncryptedBackup  = [PSCustomObject]@{ Name = 'EncryptedBackup'; Id = [guid]::NewGuid() }
+        Mock Get-VBRBackup -MockWith { @($script:EncryptedBackup, $script:GoodBackup) }
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -eq $Backup -or $Backup.Name -eq 'EncryptedBackup') { throw $script:EncryptedMessage }
+            @($script:GoodPoint)
+        }
+
+        { Get-VhcJob } | Should -Not -Throw
+
+        $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq 'GoodJob' }
+        $Row.OnDiskGB | Should -Be 9
+        Should -Invoke Write-LogFile -ParameterFilter {
+            $LogLevel -eq 'WARNING' -and $Message -match "backup 'EncryptedBackup' was skipped" -and $Message -match 'encrypted or created by an enterprise application plug-in'
+        }
+        Should -Invoke Write-LogFile -Times 0 -ParameterFilter { $LogLevel -eq 'ERROR' }
+        # Not a missing repository, so nothing is recorded for the report.
+        @($script:BrokenRepositoryReferences) | Should -HaveCount 0
+    }
+
+    It 'still fails the sweep (ERROR) when the backups cannot be listed either' {
+        Mock Get-VBRRestorePoint -MockWith { throw 'The RPC server is unavailable' }
+        Mock Get-VBRBackup       -MockWith { throw 'The RPC server is unavailable' }
+        { Get-VhcJob } | Should -Not -Throw
+        Should -Invoke Write-LogFile -ParameterFilter { $LogLevel -eq 'ERROR' -and $Message -match 'Restore point sweep failed' }
+        @($script:BrokenRepositoryReferences) | Should -HaveCount 0
+    }
+
+    It 'still fails the sweep (ERROR) when there are no backups to fall back to' {
+        Mock Get-VBRRestorePoint -MockWith { throw 'Simulated sweep failure' }
+        Mock Get-VBRBackup       -MockWith { @() }
+        { Get-VhcJob } | Should -Not -Throw
+        Should -Invoke Write-LogFile -ParameterFilter { $LogLevel -eq 'ERROR' -and $Message -match 'Restore point sweep failed: Simulated sweep failure' }
+    }
+}
+
+# ---------------------------------------------------------------------------
+# #334: with -Experiments off nothing vHC finds is subtracted from a job's
+# size. A chain tier 2 would mark Tier2Suppressed is counted in its job, and
+# the sweep groups no job counts are summarised in _uncountedRestorePoints.csv
+# from data the sweep already holds.
+# ---------------------------------------------------------------------------
+Describe 'Experiments off: classification never shrinks a job, and the rest is reported (#334)' {
+
+    BeforeEach {
+        $script:CapturedJobRows   = @()
+        $script:CapturedUncounted = @()
+        $script:UncountedWrites   = 0
+        $script:CallCounts        = @{ GetSourceJob = 0; GetBackup = 0 }
+        $script:VhcOrphanedSupersededCache = $null
+        Mock Write-LogFile                 -MockWith { }
+        Mock Get-VBRConfigurationBackupJob -MockWith { $null }
+        Mock Invoke-VhciJobSubCollectors   -MockWith { }
+        Mock Add-VhciModuleError           -MockWith { }
+        Mock Get-VBRBackup                 -MockWith { @() }
+        Mock Export-VhciCsv -MockWith {
+            if ($FileName -eq '_Jobs.csv' -and $InputObject) {
+                $script:CapturedJobRows += @($InputObject)
+            }
+            if ($FileName -eq '_uncountedRestorePoints.csv') {
+                $script:UncountedWrites++
+                if ($InputObject) { $script:CapturedUncounted += @($InputObject) }
+            }
+        }
+
+        # Builds one estate that runs every route the sweep has, so the
+        # invariant below covers them together:
+        #   Job A: tier 1 (two VMs sharing one backup file, #315), plus a
+        #          name-resolved chain of a VM no longer in the job (would be
+        #          Tier2Suppressed, and StaleObject with -Experiments)
+        #   Job B: tier 2 by name only
+        #   Job C: tier 1, plus a chain resolved by parent JobId after a
+        #          rename (would be Tier2Suppressed)
+        #   Copy D: a renamed Backup Copy job, tier 3 through its last backup
+        #   no job: a deleted job's chain (2 points) and a tape chain
+        $script:StorageCalls = @{ N = 0 }
+        $ObjA1 = [guid]'33400000-0000-0000-0000-0000000000a1'
+        $ObjA2 = [guid]'33400000-0000-0000-0000-0000000000a2'
+        $ObjA3 = [guid]'33400000-0000-0000-0000-0000000000a3'
+        $SharedFileA = [guid]'33400000-0000-0000-0000-00000000f00a'
+        $script:JobA = script:New-FakeJob -Name 'Job A' -TypeToString 'HPE Morpheus VME Backup' -ObjectsInJobIds @($ObjA1, $ObjA2)
+        $script:JobB = script:New-FakeJob -Name 'Job B' -TypeToString 'Azure IaaS Backup'
+        $script:JobC = script:New-FakeJob -Name 'Job C' -TypeToString 'HPE Morpheus VME Backup'
+        $script:CopyChild = script:New-FakeJob -Name 'Copy D\per-source child' -TypeToString 'Backup Copy'
+        $script:CopyLastBackup = [PSCustomObject]@{ Name = 'Copy D (original name)' }
+        $script:JobD = script:New-FakeJob -Name 'Copy D' -JobType 'SimpleBackupCopyPolicy' -TypeToString 'Backup Copy' -LastBackup $script:CopyLastBackup
+
+        $script:PointsFor = @{
+            'Job A' = @(
+                (script:New-FakeRestorePoint -Name 'a1' -ObjectId $ObjA1 -StorageId $SharedFileA -ApproxSize 20GB -BackupSize 10GB -SourceJob $script:JobA),
+                (script:New-FakeRestorePoint -Name 'a2' -ObjectId $ObjA2 -StorageId $SharedFileA -ApproxSize 30GB -BackupSize 10GB -SourceJob $script:JobA),
+                (script:New-FakeRestorePoint -Name 'a3-removed-vm' -ObjectId $ObjA3 -ApproxSize 8GB -BackupSize 5GB -ThrowOnGetSourceJob -BackupParentOrThisName 'Job A')
+            )
+            'Job B' = @(
+                (script:New-FakeRestorePoint -Name 'b1' -ApproxSize 12GB -BackupSize 7GB -ThrowOnGetSourceJob -BackupParentOrThisName 'Job B')
+            )
+            'Job C' = @(
+                (script:New-FakeRestorePoint -Name 'c1' -ApproxSize 4GB -BackupSize 2GB -SourceJob $script:JobC),
+                (script:New-FakeRestorePoint -Name 'c2-renamed' -ApproxSize 6GB -BackupSize 3GB -SourceJob $null -BackupParentOrThisName 'Job C (old name)' -BackupParentJobId $script:JobC.Id)
+            )
+            'Copy D' = @(
+                (script:New-FakeRestorePoint -Name 'd1' -ApproxSize 9GB -BackupSize 4GB -SourceJob $script:CopyChild -BackupParentOrThisName 'Copy D (original name)')
+            )
+        }
+        $DeletedBackupId = [guid]'33400000-0000-0000-0000-0000000000de'
+        $DeletedObjectId = [guid]'33400000-0000-0000-0000-0000000000d0'
+        $script:NoJobPoints = @(
+            (script:New-FakeRestorePoint -Name 'gone-old' -BackupId $DeletedBackupId -ObjectId $DeletedObjectId -CreationTimeUtc ((Get-Date).AddDays(-2)) -ApproxSize 50GB -BackupSize 1GB -ThrowOnGetSourceJob -BackupParentOrThisName 'Deleted Job'),
+            (script:New-FakeRestorePoint -Name 'gone-new' -BackupId $DeletedBackupId -ObjectId $DeletedObjectId -CreationTimeUtc (Get-Date) -ApproxSize 60GB -BackupSize 1GB -ThrowOnGetSourceJob -BackupParentOrThisName 'Deleted Job'),
+            (script:New-FakeRestorePoint -Name 'tape' -ApproxSize 9GB -BackupSize 9GB -ThrowOnGetSourceJob -BackupParentOrThisName 'Old Tape Job' -BackupIsTape)
+        )
+        # No job counts these, so their backup files must never be read.
+        $Counter = $script:StorageCalls
+        foreach ($Point in $script:NoJobPoints) {
+            $Point | Add-Member -MemberType ScriptMethod -Name GetStorage -Force -Value {
+                $Counter.N = $Counter.N + 1
+                throw 'GetStorage must not be called on a restore point no job counts'
+            }.GetNewClosure()
+        }
+
+        $AllPoints = @($script:PointsFor.Values | ForEach-Object { $_ }) + $script:NoJobPoints
+        $CopyPoint = $script:PointsFor['Copy D'][0]
+        $script:AllSweepPoints = $AllPoints
+        Mock Get-VBRJob -MockWith { @($script:JobA, $script:JobB, $script:JobC, $script:JobD) }
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -eq $Backup) { $script:AllSweepPoints }
+            elseif ($Backup.Name -eq 'Copy D (original name)') { @($script:PointsFor['Copy D'][0]) }
+            else { @() }
+        }
+
+        function script:Get-ExpectedBytes {
+            param([object[]]$Points)
+            $Seen = @{}
+            $Total = [double]0
+            foreach ($P in $Points) {
+                $Key = $P.StorageIdValue.ToString()
+                if ($Seen.ContainsKey($Key)) { continue }
+                $Seen[$Key] = $true
+                $Total += $P.BackupSizeValue
+            }
+            $Total
+        }
+    }
+
+    It 'counts a would-be Tier2Suppressed chain in its job''s OnDiskGB and OriginalSize, and caches no Tier2Suppressed entry' {
+        $HpeJob = script:New-FakeJob -Name 'HPE Morpheus - Windows - Linux' -TypeToString 'HPE Morpheus VME Backup'
+        Mock Get-VBRJob -MockWith { @($HpeJob) }
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -eq $Backup) {
+                @(
+                    (script:New-FakeRestorePoint -Name 'Windows01-current' -ObjectId ([guid]'88888888-8888-8888-8888-888888888881') -ApproxSize 190GB -BackupSize 72.99GB -SourceJob $HpeJob),
+                    (script:New-FakeRestorePoint -Name 'Windows01-stale' -ObjectId ([guid]'88888888-8888-8888-8888-888888888882') -ApproxSize 190GB -BackupSize 117GB -ThrowOnGetSourceJob -BackupParentOrThisName 'HPE Morpheus - Windows - Linux')
+                )
+            } else { @() }
+        }
+        Get-VhcJob | Out-Null
+        $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq 'HPE Morpheus - Windows - Linux' }
+        $Row.OnDiskGB     | Should -Be 189.99
+        $Row.OriginalSize | Should -Be 380GB
+        @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'Tier2Suppressed' }) | Should -HaveCount 0
+    }
+
+    It 'still suppresses that chain with -Experiments (behaviour unchanged) and writes no uncounted summary' {
+        $HpeJob = script:New-FakeJob -Name 'HPE Morpheus - Windows - Linux' -TypeToString 'HPE Morpheus VME Backup'
+        Mock Get-VBRJob -MockWith { @($HpeJob) }
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -eq $Backup) {
+                @(
+                    (script:New-FakeRestorePoint -Name 'Windows01-current' -ObjectId ([guid]'88888888-8888-8888-8888-888888888881') -ApproxSize 190GB -BackupSize 72.99GB -SourceJob $HpeJob),
+                    (script:New-FakeRestorePoint -Name 'Windows01-stale' -ObjectId ([guid]'88888888-8888-8888-8888-888888888882') -ApproxSize 190GB -BackupSize 117GB -ThrowOnGetSourceJob -BackupParentOrThisName 'HPE Morpheus - Windows - Linux')
+                )
+            } else { @() }
+        }
+        Get-VhcJob -Experiments | Out-Null
+        $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq 'HPE Morpheus - Windows - Linux' }
+        $Row.OnDiskGB | Should -Be 72.99
+        @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'Tier2Suppressed' }) | Should -HaveCount 1
+        $script:UncountedWrites | Should -Be 0
+    }
+
+    It 'invariant: no job''s reported size is below the restore points matched to it, on every sweep route' {
+        Get-VhcJob | Out-Null
+
+        foreach ($JobName in $script:PointsFor.Keys) {
+            $Row = $script:CapturedJobRows | Where-Object { $_.Name -eq $JobName }
+            $Row | Should -Not -BeNullOrEmpty -Because "$JobName must be exported"
+            $Points = $script:PointsFor[$JobName]
+            $ExpectedBytes = script:Get-ExpectedBytes -Points $Points
+            ([double]$Row.OnDiskGB * 1GB) | Should -BeGreaterOrEqual ($ExpectedBytes - 1) -Because "OnDiskGB of $JobName must cover every backup file of its matched restore points"
+            $ExpectedSource = ($Points | Group-Object { $_.ObjectId } | ForEach-Object { ($_.Group | Sort-Object CreationTimeUtc -Descending | Select-Object -First 1).ApproxSize } | Measure-Object -Sum).Sum
+            [double]$Row.OriginalSize | Should -BeGreaterOrEqual $ExpectedSource -Because "OriginalSize of $JobName must cover every matched object"
+        }
+        @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -in 'Tier2Suppressed', 'StaleObject' }) | Should -HaveCount 0
+    }
+
+    It 'pins the exact sizes on the mixed estate (shared file counted once, every route counted)' {
+        Get-VhcJob | Out-Null
+        ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Job A' }).OnDiskGB  | Should -Be 15
+        ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Job B' }).OnDiskGB  | Should -Be 7
+        ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Job C' }).OnDiskGB  | Should -Be 5
+        ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Copy D' }).OnDiskGB | Should -Be 4
+    }
+
+    It 'with -Experiments the same estate partitions the removed VM and both would-be-suppressed chains out' {
+        Get-VhcJob -Experiments | Out-Null
+        @($script:VhcOrphanedSupersededCache.CandidateGroups | Where-Object { $_.Reason -eq 'Tier2Suppressed' }) | Should -HaveCount 2
+        ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Job A' }).OnDiskGB | Should -Be 10
+        ($script:CapturedJobRows | Where-Object { $_.Name -eq 'Job C' }).OnDiskGB | Should -Be 2
+    }
+
+    It 'writes one uncounted row from the sweep''s own data: deleted-job chain counted, tape left out' {
+        Get-VhcJob | Out-Null
+        $script:UncountedWrites   | Should -Be 1
+        $script:CapturedUncounted | Should -HaveCount 1
+        $Row = $script:CapturedUncounted[0]
+        $Row.SweepRan          | Should -BeTrue
+        $Row.GroupCount        | Should -Be 1
+        $Row.RestorePointCount | Should -Be 2
+        $Row.SourceBytes       | Should -Be ([long]60GB)
+    }
+
+    It 'makes no extra SDK call for the uncounted total: no GetStorage() on those points, one GetBackup() per tier-2 group' {
+        Get-VhcJob | Out-Null
+        $script:StorageCalls.N | Should -Be 0
+        # Groups that reach tier 2: a3, b1, c2, d1, the deleted chain, tape.
+        $script:CallCounts.GetBackup | Should -Be 6
+    }
+
+    It 'writes SweepRan=False with zero counts when every job is an allowlisted type (sweep not run)' {
+        Mock Get-VBRJob -MockWith { @( (script:New-FakeJob -Name 'VMwareJob' -TypeToString 'VMware Backup' -LastBackup ([PSCustomObject]@{ Id = [guid]::NewGuid() })) ) }
+        Mock Get-VBRRestorePoint -MockWith { @( (script:New-FakeRestorePoint -ApproxSize 9GB -BackupSize 6GB) ) }
+        Get-VhcJob | Out-Null
+        $script:CapturedUncounted | Should -HaveCount 1
+        $script:CapturedUncounted[0].SweepRan          | Should -BeFalse
+        $script:CapturedUncounted[0].GroupCount        | Should -Be 0
+        $script:CapturedUncounted[0].RestorePointCount | Should -Be 0
+        $script:CapturedUncounted[0].SourceBytes       | Should -Be 0
+    }
+
+    It 'writes SweepRan=False with zero counts, never a partial total, when the sweep throws' {
+        $script:BulkSweepThrew = $false
+        Mock Get-VBRBackup -MockWith { if ($script:BulkSweepThrew) { throw 'Simulated Get-VBRBackup failure' } else { @() } }
+        Mock Get-VBRRestorePoint -MockWith {
+            if ($null -eq $Backup) { $script:BulkSweepThrew = $true; throw 'Simulated sweep failure' }
+            @()
+        }
+        Get-VhcJob | Out-Null
+        $script:CapturedUncounted | Should -HaveCount 1
+        $script:CapturedUncounted[0].SweepRan   | Should -BeFalse
+        $script:CapturedUncounted[0].GroupCount | Should -Be 0
+    }
+
+    It 'counts an uncounted chain with 0 bytes, without throwing, when its restore points carry no ApproxSize (older VBR)' {
+        $Lonely = script:New-FakeJob -Name 'Plugin Job' -TypeToString 'HPE Morpheus VME Backup'
+        $NoSize = script:New-FakeRestorePoint -Name 'old-build' -ThrowOnGetSourceJob -BackupParentOrThisName 'Gone Job'
+        $NoSize.PSObject.Properties.Remove('ApproxSize')
+        Mock Get-VBRJob -MockWith { @($Lonely) }
+        Mock Get-VBRRestorePoint -MockWith { if ($null -eq $Backup) { @($NoSize) } else { @() } }
+        { Get-VhcJob | Out-Null } | Should -Not -Throw
+        $script:CapturedUncounted[0].SweepRan    | Should -BeTrue
+        $script:CapturedUncounted[0].GroupCount  | Should -Be 1
+        $script:CapturedUncounted[0].SourceBytes | Should -Be 0
+    }
+
+    It 'keeps the job export when writing the uncounted summary fails' {
+        Mock Export-VhciCsv -MockWith {
+            if ($FileName -eq '_uncountedRestorePoints.csv') { throw 'disk full' }
+            if ($FileName -eq '_Jobs.csv' -and $InputObject) { $script:CapturedJobRows += @($InputObject) }
+        }
+        { Get-VhcJob | Out-Null } | Should -Not -Throw
+        $script:CapturedJobRows | Should -HaveCount 4
+        Should -Invoke Write-LogFile -ParameterFilter { $Message -like '*Could not write _uncountedRestorePoints.csv*' -and $LogLevel -eq 'WARNING' }
+    }
+}
+
+Describe 'Get-VhciNewestApproxSize (#334)' {
+    It 'takes the newest point''s ApproxSize, not the largest or the first' {
+        $Old = [PSCustomObject]@{ ApproxSize = 80GB; CreationTimeUtc = (Get-Date).AddDays(-5) }
+        $New = [PSCustomObject]@{ ApproxSize = 60GB; CreationTimeUtc = (Get-Date) }
+        Get-VhciNewestApproxSize -RestorePoints @($Old, $New) | Should -Be 60GB
+        Get-VhciNewestApproxSize -RestorePoints @($New, $Old) | Should -Be 60GB
+    }
+
+    It 'returns 0 for no points or points without ApproxSize' {
+        Get-VhciNewestApproxSize -RestorePoints @() | Should -Be 0
+        Get-VhciNewestApproxSize -RestorePoints @([PSCustomObject]@{ CreationTimeUtc = (Get-Date) }) | Should -Be 0
+    }
+
+    It 'still uses a point with no usable CreationTimeUtc when it is the only sized one' {
+        Get-VhciNewestApproxSize -RestorePoints @([PSCustomObject]@{ ApproxSize = 5GB; CreationTimeUtc = $null }) | Should -Be 5GB
     }
 }

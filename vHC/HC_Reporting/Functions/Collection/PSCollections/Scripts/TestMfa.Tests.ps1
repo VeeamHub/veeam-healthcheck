@@ -347,7 +347,7 @@ Describe 'Resolve-VeeamConsolePath' {
         BeforeAll {
             # Define a stub so Pester can mock it (it doesn't exist on non-Windows)
             if (-not (Get-Command Connect-VBRServer -ErrorAction SilentlyContinue)) {
-                function global:Connect-VBRServer { param([string]$Server, [string]$User, [string]$Password, [switch]$ForceAcceptTlsCertificate) }
+                function global:Connect-VBRServer { param([string]$Server, [pscredential]$Credential, [switch]$ForceAcceptTlsCertificate) }
             }
         }
 

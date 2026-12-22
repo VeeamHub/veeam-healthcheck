@@ -1,4 +1,4 @@
-﻿// <copyright file="CDataFormer.cs" company="PlaceholderCompany">
+// <copyright file="CDataFormer.cs" company="PlaceholderCompany">
 // Copyright (c) PlaceholderCompany. All rights reserved.
 // </copyright>
 
@@ -10,6 +10,7 @@ using System.IO;
 using System.Linq;
 using System.Xml.Linq;
 using CsvHelper;
+using VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables;
 using VeeamHealthCheck.Functions.Analysis.DataModels;
 using VeeamHealthCheck.Functions.Collection.DB;
 using VeeamHealthCheck.Functions.Reporting.CsvHandlers;
@@ -18,6 +19,7 @@ using VeeamHealthCheck.Functions.Reporting.DataTypes;
 using VeeamHealthCheck.Functions.Reporting.Html.Shared;
 using VeeamHealthCheck.Functions.Reporting.Html.VBR;
 using VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.Job_Session_Summary;
+using VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkloads;
 using VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.Registry;
 using VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.Security;
 
@@ -360,7 +362,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html
                     foreach (var v in protectedVms)
                     {
 
-                        if (p.name.Contains(v.Name))
+                        if (CWorkloadDetails.SameMachine(p.name, v.Name))
                         {
                             vmProtectedByPhys.Add(v.Name);
                         }
@@ -368,7 +370,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html
 
                     foreach (var w in unProtectedVms)
                     {
-                        if (p.name.Contains(w.Name))
+                        if (CWorkloadDetails.SameMachine(p.name, w.Name))
                         {
                             vmProtectedByPhys.Add(w.Name);
                         }
@@ -390,8 +392,9 @@ namespace VeeamHealthCheck.Functions.Reporting.Html
                 this.log.Info(this.logStart + "Converting protected workloads data to xml..done!");
                 return 0;
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                this.log.Error(this.logStart + "Failed to read protected workloads: " + ex.Message);
                 return 1;
             }
         }
@@ -482,6 +485,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html
                     ImmutePeriod = c.ImmutePeriod,
                     SizeLimitEnabled = c.SizeLimitEnabled,
                     SizeLimit = c.SizeLimit,
+                    Location = CLocationColumn.For(c.Id, c.Name, scrub, "SOBR"),
                 };
 
                 outList.Add(sobr);
@@ -597,7 +601,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html
                         
                         IsImmutabilitySupported = immutability,
                         Type = type,
-                        Provisioning = c.Povisioning
+                        Provisioning = c.Povisioning,
+                        Location = CLocationColumn.For(c.Id, c.RepoName, scrub, "Extent", "Repository"),
                     };
 
                     repoList.Add(repo);
@@ -691,7 +696,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html
                         IsImmutabilitySupported = c.IsImmutabilitySupported,
                         Type = c.Type,
                         Provisioning = c.Povisioning,
-                        IsPerVmBackupFiles = c.SplitStoragesPerVm
+                        IsPerVmBackupFiles = c.SplitStoragesPerVm,
+                        Location = CLocationColumn.For(c.Id, c.Name, scrub, "Repository"),
                     };
 
                     list.Add(repo);
@@ -725,7 +731,16 @@ namespace VeeamHealthCheck.Functions.Reporting.Html
 
                 foreach (var c in csv)
                 {
-                    string[] s = new string[13];
+                    string[] s = new string[14];
+
+                    // Location before scrubbing (the name fallback needs the real name). A proxy
+                    // with no location of its own shows the location of the server it runs on.
+                    string location = CLocationColumn.For(c.Id, c.Name, scrub, "ViProxy", "HvProxy");
+                    if (location.Length == 0)
+                    {
+                        location = CLocationColumn.For(c.HostId, c.Host, scrub, "Server");
+                    }
+
                     if (scrub)
                     {
                         c.Name = CGlobals.Scrubber.ScrubItem(c.Name, ScrubItemType.Server);
@@ -740,11 +755,14 @@ namespace VeeamHealthCheck.Functions.Reporting.Html
                     s[5] += c.TransportMode;
                     s[6] += c.FailoverToNetwork;
                     s[7] += c.ChassisType;
-                    s[8] += c.CachePath;
+                    s[8] += scrub && !string.IsNullOrEmpty(c.CachePath)
+                        ? CGlobals.Scrubber.ScrubItem(c.CachePath, ScrubItemType.Path)
+                        : c.CachePath;
                     s[9] += c.CacheSize;
                     s[10] += c.Host;
                     s[11] += c.IsDisabled;
                     s[12] += c.Provisioning;
+                    s[13] = location;
 
                     list.Add(s);
                 }
@@ -820,7 +838,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html
                     {
                         if (!countedVMs.Contains(p.Name))
                         {
-                            if (p.Path.StartsWith(c.Name))
+                            if (CWorkloadDetails.SameMachine(p.Path?.Split('\\')[0], c.Name))
                             {
                                 vmCount++;
                                 protectedCount++;
@@ -835,7 +853,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html
                         {
                             if (!countedVMs.Contains(u.Name))
                             {
-                                if (u.Path.StartsWith(c.Name))
+                                if (CWorkloadDetails.SameMachine(u.Path?.Split('\\')[0], c.Name))
                                 {
                                     vmCount++;
                                     unProtectedCount++;
@@ -870,6 +888,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html
                     server.OsInfo = c.OSInfo;
                     server.IsUnavailable = c.IsUnavailable;
                     server.Platform = c.Platform;
+                    server.Location = CLocationColumn.For(c.Id, c.Name, scrub, "Server");
 
                     list.Add(server);
                 }

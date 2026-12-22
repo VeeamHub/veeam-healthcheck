@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using VeeamHealthCheck.Functions.Reporting.CsvHandlers;
 using VeeamHealthCheck.Functions.Reporting.DataFormers.AgentJobs;
+using VeeamHealthCheck.Functions.Reporting.DataFormers.UncountedRestorePoints;
 using VeeamHealthCheck.Functions.Reporting.Html.DataFormers;
 using VeeamHealthCheck.Functions.Reporting.Html.Shared;
 using VeeamHealthCheck.Html.VBR;
@@ -40,6 +42,39 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.Jobs_Info
         private static bool JobTypeHasPlatform(string jobType) => PlatformJobTypes.Contains(jobType);
 
         public CJobInfoTable() { }
+
+        /// <summary>
+        /// The #334 note under the job size totals, and the matching JSON field. Only with
+        /// VHC_EXPERIMENTS off: with it on, Orphaned &amp; Superseded Backups shows the breakdown.
+        /// </summary>
+        private string UncountedRestorePointsNote()
+        {
+            if (CFeatureFlags.ExperimentsEnabled)
+            {
+                return string.Empty;
+            }
+
+            try
+            {
+                var uncounted = UncountedRestorePointsSummary.Load();
+                CGlobals.FullReportJson.UncountedRestorePoints = uncounted;
+                return RenderUncountedNote(uncounted);
+            }
+            catch (Exception e)
+            {
+                this.log.Error("Uncounted restore points note failed: " + e.Message);
+                return string.Empty;
+            }
+        }
+
+        /// <summary>Renders the note, or nothing when every chain the sweep found is counted in a job.</summary>
+        internal static string RenderUncountedNote(UncountedRestorePointsSummary uncounted)
+        {
+            string message = uncounted?.Message();
+            return message == null
+                ? string.Empty
+                : "<p class=\"label\" id=\"uncounted-restore-points\">" + System.Net.WebUtility.HtmlEncode(message) + "</p>";
+        }
 
         public string Render(bool scrub)
         {
@@ -118,18 +153,15 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.Jobs_Info
                             {
                                 var x = csvparser.GetDynamicNasBackup().ToList();
 
-                                var diskGb = x.Where(x => x.name == job.Name)
-                                    .Select(x => x.ondiskgb)
-                                    .FirstOrDefault();
-                                double.TryParse(diskGb, out onDiskGB);
-                                onDiskGB = Math.Round(onDiskGB, 2);
+                                // The size columns are optional: a job with no row in _nasBackup.csv,
+                                // a job whose size is unknown (blank), or a CSV from an older or
+                                // partial collector without the columns at all must show 0, not
+                                // throw. CDynamicCsvRecord reads them without a dynamic binder.
+                                object nasRow = x.FirstOrDefault(r => CDynamicCsvRecord.GetString((object)r, "name") == job.Name);
+                                onDiskGB = Math.Round(CDynamicCsvRecord.GetDouble(nasRow, "ondiskgb"), 2);
                                 onDiskTotalGB += onDiskGB;
 
-                                var sourceGb = x.Where(x => x.name == job.Name)
-                                    .Select(x => x.sourcegb)
-                                    .FirstOrDefault();
-                                double.TryParse(sourceGb, out sourceSizeGB);
-                                sourceSizeGB = Math.Round(sourceSizeGB, 2);
+                                sourceSizeGB = Math.Round(CDynamicCsvRecord.GetDouble(nasRow, "sourcegb"), 2);
                             }
                             else
                             {
@@ -347,6 +379,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.Jobs_Info
                         s += this.form.SectionEndWithEmptyState(s, summary);
                     }
 
+                    s += this.UncountedRestorePointsNote();
+
                     // add tape table
                     try
                     {
@@ -400,6 +434,15 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.Jobs_Info
             {
                 this.log.Error("Jobs Data import failed. ERROR:");
                 this.log.Error("\t" + e.Message);
+            }
+
+            try
+            {
+                s += this.RenderPluginJobs(scrub);
+            }
+            catch (Exception e)
+            {
+                this.log.Error("Plugin Job Data import failed: " + e.Message);
             }
 
             s += this.form.SectionEndNoTable(summary);
@@ -497,6 +540,43 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.Jobs_Info
             }
 
             return s;
+        }
+
+        private string RenderPluginJobs(bool scrub)
+        {
+            CCsvParser csv = new();
+            var jobs = csv.PluginCsvParser().ToList();
+            if (jobs.Count == 0)
+                return string.Empty;
+
+            var repositories = csv.GetDynamicSobr().Cast<object>()
+                .Concat(csv.GetDynamicRepo().Cast<object>())
+                .Select(row => (Id: CDynamicCsvRecord.GetString(row, "Id"),
+                    Name: CDynamicCsvRecord.GetString(row, "Name")))
+                .Where(repo => !string.IsNullOrEmpty(repo.Id) && !string.IsNullOrEmpty(repo.Name))
+                .ToLookup(repo => repo.Id, repo => repo.Name, StringComparer.OrdinalIgnoreCase);
+
+            string result = string.Empty;
+            foreach (var group in jobs.GroupBy(job => string.IsNullOrWhiteSpace(job.Type) ? "Unknown" : job.Type,
+                         StringComparer.OrdinalIgnoreCase).OrderBy(group => group.Key))
+            {
+                string slug = Uri.EscapeDataString(group.Key.ToLowerInvariant());
+                var table = new CSectionTable<CPluginCsvInfo>("jobTable-plugin-" + slug, "Plugin " + group.Key + " Jobs")
+                    .Column("Job Name", string.Empty, job =>
+                        scrub ? CGlobals.Scrubber.ScrubItem(job.Name, ScrubItemType.Job) : job.Name, leftAlign: true)
+                    .Column("Target Repository", string.Empty, job =>
+                    {
+                        string repository = repositories[job.TargetRepositoryId].FirstOrDefault() ?? job.TargetRepositoryId;
+                        return scrub ? CGlobals.Scrubber.ScrubItem(repository, ScrubItemType.Repository) : repository;
+                    })
+                    .Column("Enabled", string.Empty, job => job.IsEnabled)
+                    .Column("Description", string.Empty, job =>
+                        scrub ? CGlobals.Scrubber.ScrubItem(job.Description, ScrubItemType.Item) : job.Description);
+
+                result += table.Render(group.OrderBy(job => job.Name));
+            }
+
+            return result;
         }
 
         private string SetGenericJobTablHeader(bool useSourceSize, string jobType = null)

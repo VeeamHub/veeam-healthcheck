@@ -15,6 +15,11 @@ namespace VeeamHealthCheck.Functions.Reporting.DataTypes
         public System.Collections.Generic.List<VeeamHealthCheck.Functions.Reporting.DataFormers.OrphanedSupersededBackups.OrphanedSupersededBackupRecord> OrphanedSupersededBackups { get; set; } = new();
         public bool OrphanedBackupsSweepEvaluated { get; set; } = false;
 
+        // Restore points the sweep found that no job's size counts (#334). Set by the Jobs
+        // section with VHC_EXPERIMENTS off; null with it on, where Orphaned & Superseded
+        // Backups reports them instead.
+        public VeeamHealthCheck.Functions.Reporting.DataFormers.UncountedRestorePoints.UncountedRestorePointsSummary UncountedRestorePoints { get; set; }
+
         // License data captured from CHtmlTables.LicTable
         public List<License> Licenses { get; set; } = new();
 

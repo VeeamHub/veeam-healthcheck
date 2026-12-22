@@ -1,7 +1,10 @@
 // report-smoke: open generated VHC report HTML files in a real browser and fail on
 // console errors, broken nav anchors, dead section toggles and empty core sections.
 //
-//   bun smoke.ts [--out <dir>] [--profile auto|vbr|none] <report.html | dir> [...]
+//   bun smoke.ts [--out <dir>] [--profile auto|vbr|vb365|none] <report.html | dir> [...]
+//
+// auto picks vbr for a Backup & Replication report and none otherwise; vb365 is opt-in because an
+// import writes an empty VB365 sibling next to every VBR report.
 //
 // Env: REPORT_SMOKE_CHANNEL=chrome uses the system Chrome instead of Playwright's chromium.
 import { chromium, type Page } from "playwright";
@@ -19,6 +22,18 @@ export const VBR_CORE: Record<string, string> = {
   repos: "Standalone Repository Details",
   jobsummary: "Job Summary",
 };
+
+// Core VB365 sections, checked only with --profile vb365 (the VB365 golden import in vhc-verify).
+export const VB365_CORE: Record<string, string> = {
+  global: "Global Configuration",
+  protstat: "Protection Status",
+  repos: "Local Repositories",
+  orgs: "Organizations",
+  jobs: "Jobs",
+  jobsessions: "Job Sessions",
+};
+
+const CORE: Record<string, Record<string, string>> = { vbr: VBR_CORE, vb365: VB365_CORE };
 
 export interface Finding {
   check: "console" | "nav" | "toggle" | "core";
@@ -102,8 +117,8 @@ async function checkToggles(page: Page, findings: Finding[]): Promise<{ n: numbe
   return { n, skipped };
 }
 
-async function checkCore(page: Page, findings: Finding[]): Promise<number> {
-  for (const [id, label] of Object.entries(VBR_CORE)) {
+async function checkCore(page: Page, findings: Finding[], core: Record<string, string>): Promise<number> {
+  for (const [id, label] of Object.entries(core)) {
     const card = page.locator(`[id="${id}"]`);
     if ((await card.count()) === 0) {
       findings.push({ check: "core", detail: `${id} (${label}): section missing` });
@@ -112,7 +127,7 @@ async function checkCore(page: Page, findings: Finding[]): Promise<number> {
     const rows = await card.first().locator(".section-body tr:has(td), .section-body .security-item").count();
     if (rows === 0) findings.push({ check: "core", detail: `${id} (${label}): zero body rows` });
   }
-  return Object.keys(VBR_CORE).length;
+  return Object.keys(core).length;
 }
 
 export async function smokeReport(file: string, outDir: string, profileArg: string, browser: import("playwright").Browser): Promise<ReportResult> {
@@ -130,7 +145,7 @@ export async function smokeReport(file: string, outDir: string, profileArg: stri
 
   const navLinks = await checkNav(page, findings);
   const { n: toggles, skipped } = await checkToggles(page, findings);
-  const coreChecked = profile === "vbr" ? await checkCore(page, findings) : 0;
+  const coreChecked = CORE[profile] ? await checkCore(page, findings, CORE[profile]) : 0;
 
   mkdirSync(outDir, { recursive: true });
   const shot = join(outDir, basename(file).replace(/[^A-Za-z0-9._-]+/g, "_").replace(/\.html$/i, "") + ".png");
@@ -154,7 +169,8 @@ async function main() {
     else if (args[i] === "--profile") profile = args[++i];
     else inputs.push(args[i]);
   }
-  if (inputs.length === 0) { console.error("usage: bun smoke.ts [--out dir] [--profile auto|vbr|none] <report.html|dir> ..."); process.exit(2); }
+  if (inputs.length === 0) { console.error("usage: bun smoke.ts [--out dir] [--profile auto|vbr|vb365|none] <report.html|dir> ..."); process.exit(2); }
+  if (!["auto", "vbr", "vb365", "none"].includes(profile)) { console.error(`unknown --profile ${profile}`); process.exit(2); }
   const files = inputs.flatMap(collectHtml);
   if (files.length === 0) { console.error("no .html reports found"); process.exit(2); }
 

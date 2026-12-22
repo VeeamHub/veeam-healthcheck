@@ -7,6 +7,7 @@ using System.IO;
 using System.Linq;
 using CsvHelper;
 using CsvHelper.Configuration;
+using VeeamHealthCheck.Functions.Reporting.CsvHandlers;
 using VeeamHealthCheck.Shared;
 using VeeamHealthCheck.Shared.Logging;
 
@@ -55,6 +56,7 @@ namespace VeeamHealthCheck.Functions.Collection
             { "capTier", CsvValidationSeverity.Info },
             { "archTier", CsvValidationSeverity.Info },
             { "trafficRules", CsvValidationSeverity.Info },
+            { "Locations", CsvValidationSeverity.Info },
             { "waits", CsvValidationSeverity.Info },
             { "ViProtected", CsvValidationSeverity.Info },
             { "ViUnprotected", CsvValidationSeverity.Info },
@@ -62,12 +64,16 @@ namespace VeeamHealthCheck.Functions.Collection
             { "PhysNotProtected", CsvValidationSeverity.Info },
             { "HvProtected", CsvValidationSeverity.Info },
             { "HvUnprotected", CsvValidationSeverity.Info },
+            { "OtherProtected", CsvValidationSeverity.Info },
+            { "LicUsage", CsvValidationSeverity.Info },
+            { "ProtectedStatus", CsvValidationSeverity.Info },
             { "malware_settings", CsvValidationSeverity.Info },
             { "malware_infectedobject", CsvValidationSeverity.Info },
             { "malware_events", CsvValidationSeverity.Info },
             { "malware_exclusions", CsvValidationSeverity.Info },
             { "NasFileData", CsvValidationSeverity.Info },
             { "NasSharesize", CsvValidationSeverity.Info },
+            { "NasShareStats", CsvValidationSeverity.Info },
             { "NasObjectSourceStorageSize", CsvValidationSeverity.Info }
         };
 
@@ -278,6 +284,7 @@ namespace VeeamHealthCheck.Functions.Collection
                 };
                 using var reader = new StreamReader(manifestPath, System.Text.Encoding.UTF8);
                 using var csv = new CsvReader(reader, csvConfig);
+                CsvNumberConverter.Register(csv.Context);
                 entries = csv.GetRecords<CCollectionManifestEntry>().ToList();
 
                 CGlobals.CollectionManifest = entries;

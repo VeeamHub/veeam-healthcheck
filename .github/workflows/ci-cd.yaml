@@ -884,8 +884,9 @@ jobs:
         $findings = @()
 
         foreach ($log in $logFiles) {
+          $lines = @(Get-Content $log.FullName)
           $lineNum = 0
-          foreach ($line in (Get-Content $log.FullName)) {
+          foreach ($line in $lines) {
             $lineNum++
             foreach ($pattern in $errorPatterns) {
               if ($line -cmatch $pattern) {
@@ -897,6 +898,7 @@ jobs:
                     Line    = $lineNum
                     Pattern = $pattern
                     Text    = $line.Trim().Substring(0, [Math]::Min($line.Trim().Length, 200))
+                    Before  = if ($lineNum -gt 1) { @($lines[([Math]::Max(0, $lineNum - 11))..($lineNum - 2)]) } else { @() }
                   }
                 }
                 break  # one match per line is enough
@@ -911,6 +913,11 @@ jobs:
           Write-Host "❌ Found $($findings.Count) error entries in VHC logs:" -ForegroundColor Red
           $findings | ForEach-Object {
             Write-Host "  [$($_.Pattern)] $($_.File):$($_.Line) — $($_.Text)" -ForegroundColor Red
+            $beforeLine = $_.Line - @($_.Before).Count
+            foreach ($before in @($_.Before)) {
+              Write-Host "      $($beforeLine): $($before.Substring(0, [Math]::Min($before.Length, 300)))"
+              $beforeLine++
+            }
           }
           Write-Host ""
           Write-Host "VHC exited 0 but logged errors — this indicates partial data collection failure." -ForegroundColor Red
@@ -935,25 +942,6 @@ jobs:
         echo "report_path=$($latestReport.FullName)" >> $env:GITHUB_OUTPUT
         echo "report_name=$($latestReport.Name)" >> $env:GITHUB_OUTPUT
     
-    - name: Upload health check report
-      if: always() && steps.find_report.outputs.report_path
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-      with:
-        name: health-check-report-${{ github.run_number }}-remote-2
-        path: ${{ steps.find_report.outputs.report_path }}
-        retention-days: 30
-
-    - name: Upload PDF and PPTX exports
-      if: always() && steps.find_report.outputs.report_path
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-      with:
-        name: health-check-exports-${{ github.run_number }}-remote-2
-        path: |
-          C:\temp\vHC\vHC-Report\*.pdf
-          C:\temp\vHC\vHC-Report\*.pptx
-        if-no-files-found: error
-        retention-days: 30
-
     - name: Validate session report generation
       if: always()
       run: |
@@ -1038,11 +1026,26 @@ jobs:
       # Test-VhcLiveRun.ps1 -Check CsvOutputs: enumerates every CSV the collectors can write and
       # fails (naming the CSV and the collector that writes it) on a missing required file, a broken
       # header, or an empty required file. Expectations: .github/scripts/live-csv-expectations.json.
+      # The default pass runs with VHC_EXPERIMENTS unset, so -ExperimentsOff: the Orphaned & Superseded
+      # CSVs are only written with experiments on, and the scrubbed pass checks that section instead.
       if: always()
       env:
         LAB_PROFILE: vbr-2
       run: |
-        & "$env:GITHUB_WORKSPACE\.github\scripts\Test-VhcLiveRun.ps1" -Check CsvOutputs -LabProfile $env:LAB_PROFILE
+        & "$env:GITHUB_WORKSPACE\.github\scripts\Test-VhcLiveRun.ps1" -Check CsvOutputs -LabProfile $env:LAB_PROFILE -ExperimentsOff
+
+    - name: Assert config DB type
+      # Remote run with credentials: the console host has no local VBR registry, so DbType comes from REST serverInfo. The demo VBR is PostgreSQL (run 39429245251).
+      if: always()
+      run: |
+        & "$env:GITHUB_WORKSPACE\.github\scripts\Test-VhcLiveRun.ps1" -Check DbType -ExpectedDbType PostgreSql
+
+    - name: Assert Entra tenant job retention is numeric
+      # Uses only the PowerShell-collected _entraTenantJob.csv. This lab has an Entra tenant job, so a missing
+      # one fails, and its RetentionPolicy must be an integer (number of days).
+      if: always()
+      run: |
+        & "$env:GITHUB_WORKSPACE\.github\scripts\Test-VhcLiveRun.ps1" -Check EntraTenantJob -RequireTenant
 
     - name: Validate CSV column schemas
       # P2-1: extract to composite action
@@ -1152,8 +1155,8 @@ jobs:
       if: success() || failure()
       continue-on-error: true
       shell: pwsh
-      # No REST here: the console-host runner cannot reach the VBR REST API on 9419. vbr-13-sql
-      # is the exact-console-label source; vbr-2 triages from its CSV only.
+      # No REST here: vbr-13-sql is the exact-console-label source; vbr-2 triages from its CSV only.
+      # (This runner can reach 9419 since run 39429245251, so REST triage here is possible later.)
       run: |
         & "${{ github.workspace }}\.github\scripts\Invoke-SecurityComplianceDriftCheck.ps1" `
           -CatalogPath 'C:\temp\vHC\Original\VBR\*\*\*_SecurityComplianceCatalog.csv' `
@@ -1168,6 +1171,16 @@ jobs:
         path: ${{ runner.temp }}\sca-triage\sca-triage.json
         if-no-files-found: ignore
         retention-days: 7
+
+    - name: Assert REST serverInfo databaseVendor
+      # This runner reaches 9419 on the demo VBR (run 39429245251: raw 'PostgreSQL'), so the remote REST DbType path is enforced here.
+      if: always()
+      env:
+        VHC_REST_USER: ${{ secrets.VBR_USERNAME }}
+        VHC_REST_PASSWORD: ${{ secrets.VBR_13_REMOTE_PW }}
+        VHC_REST_HOST: ${{ secrets.VBR_HOST }}
+      run: |
+        & "$env:GITHUB_WORKSPACE\.github\scripts\Test-VhcLiveRun.ps1" -Check RestDbType -RestServer $env:VHC_REST_HOST -ExpectedDbType PostgreSql
 
     - name: Collect performance metrics
       if: always()
@@ -1232,6 +1245,7 @@ jobs:
         }
 
     - name: Validate scrubbed output
+      id: scrub_validate
       if: always() && steps.scrub_run.outputs.pass_start != ''
       env:
         VBR_HOST: ${{ secrets.VBR_HOST }}
@@ -1240,15 +1254,34 @@ jobs:
         # Superseded Backups section (HTML) and OrphanedSupersededBackups key (JSON) must be present.
         & "${{ github.workspace }}\.github\scripts\Test-VhcLiveRun.ps1" -Check Scrub -ScrubHost $env:VBR_HOST -NewerThan ([datetime]'${{ steps.scrub_run.outputs.pass_start }}')
 
-    - name: Upload health check logs
-      if: always()
+    # Only the scrubbed report is ever published: this repo is public, so artifacts are world-readable.
+    # The upload is gated on -Check Scrub passing, so a scrub leak fails the job instead of shipping.
+    - name: Find scrubbed report
+      id: find_scrubbed
+      if: always() && steps.scrub_validate.outcome == 'success'
+      env:
+        PASS_START: ${{ steps.scrub_run.outputs.pass_start }}
+      run: |
+        # Same selection as Test-VhcLiveRun.ps1 -Check Scrub: newest HTML in the anonymous-report dir written since pass_start.
+        $passStart = [datetime]$env:PASS_START
+        $scrubbed = Get-ChildItem -Path 'C:\temp\vHC\vHC-AnonymousReport' -Filter '*.html' -File |
+          Where-Object { $_.LastWriteTime -ge $passStart } |
+          Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if (-not $scrubbed) {
+          Write-Host "::error::No scrubbed HTML report found for this pass"
+          exit 1
+        }
+        echo "report_path=$($scrubbed.FullName)" >> $env:GITHUB_OUTPUT
+
+    - name: Upload scrubbed health check report
+      if: always() && steps.scrub_validate.outcome == 'success' && steps.find_scrubbed.outputs.report_path
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
-        name: health-check-logs-${{ github.run_number }}-remote-2
-        path: C:\temp\vHC\Original\Log\*.log
-        if-no-files-found: warn
-        retention-days: 7
-    
+        name: health-check-report-${{ github.run_number }}-remote-2
+        path: ${{ steps.find_scrubbed.outputs.report_path }}
+        if-no-files-found: error
+        retention-days: 30
+
     - name: Cleanup
       if: always()
       continue-on-error: true
@@ -1376,8 +1409,9 @@ jobs:
         $findings = @()
 
         foreach ($log in $logFiles) {
+          $lines = @(Get-Content $log.FullName)
           $lineNum = 0
-          foreach ($line in (Get-Content $log.FullName)) {
+          foreach ($line in $lines) {
             $lineNum++
             foreach ($pattern in $errorPatterns) {
               if ($line -cmatch $pattern) {
@@ -1389,6 +1423,7 @@ jobs:
                     Line    = $lineNum
                     Pattern = $pattern
                     Text    = $line.Trim().Substring(0, [Math]::Min($line.Trim().Length, 200))
+                    Before  = if ($lineNum -gt 1) { @($lines[([Math]::Max(0, $lineNum - 11))..($lineNum - 2)]) } else { @() }
                   }
                 }
                 break  # one match per line is enough
@@ -1403,6 +1438,11 @@ jobs:
           Write-Host "❌ Found $($findings.Count) error entries in VHC logs:" -ForegroundColor Red
           $findings | ForEach-Object {
             Write-Host "  [$($_.Pattern)] $($_.File):$($_.Line) — $($_.Text)" -ForegroundColor Red
+            $beforeLine = $_.Line - @($_.Before).Count
+            foreach ($before in @($_.Before)) {
+              Write-Host "      $($beforeLine): $($before.Substring(0, [Math]::Min($before.Length, 300)))"
+              $beforeLine++
+            }
           }
           Write-Host ""
           Write-Host "VHC exited 0 but logged errors — this indicates partial data collection failure." -ForegroundColor Red
@@ -1427,25 +1467,6 @@ jobs:
         echo "report_path=$($latestReport.FullName)" >> $env:GITHUB_OUTPUT
         echo "report_name=$($latestReport.Name)" >> $env:GITHUB_OUTPUT
     
-    - name: Upload health check report
-      if: always() && steps.find_report.outputs.report_path
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-      with:
-        name: health-check-report-${{ github.run_number }}-v13-sql
-        path: ${{ steps.find_report.outputs.report_path }}
-        retention-days: 30
-
-    - name: Upload PDF and PPTX exports
-      if: always() && steps.find_report.outputs.report_path
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-      with:
-        name: health-check-exports-${{ github.run_number }}-v13-sql
-        path: |
-          C:\temp\vHC\vHC-Report\*.pdf
-          C:\temp\vHC\vHC-Report\*.pptx
-        if-no-files-found: error
-        retention-days: 30
-
     - name: Validate session report generation
       if: always()
       run: |
@@ -1530,11 +1551,25 @@ jobs:
       # Test-VhcLiveRun.ps1 -Check CsvOutputs: enumerates every CSV the collectors can write and
       # fails (naming the CSV and the collector that writes it) on a missing required file, a broken
       # header, or an empty required file. Expectations: .github/scripts/live-csv-expectations.json.
+      # The default pass runs with VHC_EXPERIMENTS unset, so -ExperimentsOff: the Orphaned & Superseded
+      # CSVs are only written with experiments on, and the scrubbed pass checks that section instead.
       if: always()
       env:
         LAB_PROFILE: vbr-13-sql
       run: |
-        & "$env:GITHUB_WORKSPACE\.github\scripts\Test-VhcLiveRun.ps1" -Check CsvOutputs -LabProfile $env:LAB_PROFILE
+        & "$env:GITHUB_WORKSPACE\.github\scripts\Test-VhcLiveRun.ps1" -Check CsvOutputs -LabProfile $env:LAB_PROFILE -ExperimentsOff
+
+    - name: Assert config DB type
+      # vbrinfo DbType must be MsSql (local run: read from the registry). Empty or Unknown fails.
+      if: always()
+      run: |
+        & "$env:GITHUB_WORKSPACE\.github\scripts\Test-VhcLiveRun.ps1" -Check DbType -ExpectedDbType MsSql
+
+    - name: Check Entra tenant job retention (informational)
+      # No Entra tenant here is the normal case (INFO, passes). A tenant job with a non-numeric RetentionPolicy only warns.
+      if: always()
+      run: |
+        & "$env:GITHUB_WORKSPACE\.github\scripts\Test-VhcLiveRun.ps1" -Check EntraTenantJob -Informational
 
     - name: Validate CSV column schemas
       # P2-1: extract to composite action
@@ -1666,6 +1701,16 @@ jobs:
         if-no-files-found: ignore
         retention-days: 7
 
+    - name: Assert REST serverInfo databaseVendor
+      # Runs the module's real Get-VhciRestDbType against this lab's REST API (port 9419, as the SCA triage does) and logs the raw databaseVendor string. A same-box /remote VHC run cannot prove this path: Get-VhcVbrInfo reads the local registry first and only asks REST when it is empty.
+      if: always()
+      env:
+        VHC_REST_USER: ${{ secrets.VBR_WIN_USER }}
+        VHC_REST_PASSWORD: ${{ secrets.VBR_WIN_PWD }}
+        VHC_REST_HOST: localhost
+      run: |
+        & "$env:GITHUB_WORKSPACE\.github\scripts\Test-VhcLiveRun.ps1" -Check RestDbType -RestServer $env:VHC_REST_HOST -ExpectedDbType MsSql
+
     - name: Collect performance metrics
       if: always()
       run: |
@@ -1728,6 +1773,7 @@ jobs:
           Remove-Item -Path $credFile -Force -ErrorAction SilentlyContinue
         }
     - name: Validate scrubbed output
+      id: scrub_validate
       if: always() && steps.scrub_run.outputs.pass_start != ''
       env:
         VBR_HOST: ${{ secrets.VBR_HOST }}
@@ -1737,14 +1783,33 @@ jobs:
         # Superseded Backups section (HTML) and OrphanedSupersededBackups key (JSON) must be present.
         & "$env:GITHUB_WORKSPACE\.github\scripts\Test-VhcLiveRun.ps1" -Check Scrub -ScrubHost $env:VBR_HOST -NewerThan ([datetime]$env:PASS_START)
 
-    - name: Upload health check logs
-      if: always()
+    # Only the scrubbed report is ever published: this repo is public, so artifacts are world-readable.
+    # The upload is gated on -Check Scrub passing, so a scrub leak fails the job instead of shipping.
+    - name: Find scrubbed report
+      id: find_scrubbed
+      if: always() && steps.scrub_validate.outcome == 'success'
+      env:
+        PASS_START: ${{ steps.scrub_run.outputs.pass_start }}
+      run: |
+        # Same selection as Test-VhcLiveRun.ps1 -Check Scrub: newest HTML in the anonymous-report dir written since pass_start.
+        $passStart = [datetime]$env:PASS_START
+        $scrubbed = Get-ChildItem -Path 'C:\temp\vHC\vHC-AnonymousReport' -Filter '*.html' -File |
+          Where-Object { $_.LastWriteTime -ge $passStart } |
+          Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if (-not $scrubbed) {
+          Write-Host "::error::No scrubbed HTML report found for this pass"
+          exit 1
+        }
+        echo "report_path=$($scrubbed.FullName)" >> $env:GITHUB_OUTPUT
+
+    - name: Upload scrubbed health check report
+      if: always() && steps.scrub_validate.outcome == 'success' && steps.find_scrubbed.outputs.report_path
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
-        name: health-check-logs-${{ github.run_number }}-v13-sql
-        path: C:\temp\vHC\Original\Log\*.log
-        if-no-files-found: warn
-        retention-days: 7
+        name: health-check-report-${{ github.run_number }}-v13-sql
+        path: ${{ steps.find_scrubbed.outputs.report_path }}
+        if-no-files-found: error
+        retention-days: 30
 
     - name: Cleanup
       if: always()
@@ -1864,8 +1929,9 @@ jobs:
         $findings = @()
 
         foreach ($log in $logFiles) {
+          $lines = @(Get-Content $log.FullName)
           $lineNum = 0
-          foreach ($line in (Get-Content $log.FullName)) {
+          foreach ($line in $lines) {
             $lineNum++
             foreach ($pattern in $errorPatterns) {
               if ($line -cmatch $pattern) {
@@ -1877,6 +1943,7 @@ jobs:
                     Line    = $lineNum
                     Pattern = $pattern
                     Text    = $line.Trim().Substring(0, [Math]::Min($line.Trim().Length, 200))
+                    Before  = if ($lineNum -gt 1) { @($lines[([Math]::Max(0, $lineNum - 11))..($lineNum - 2)]) } else { @() }
                   }
                 }
                 break  # one match per line is enough
@@ -1891,6 +1958,11 @@ jobs:
           Write-Host "❌ Found $($findings.Count) error entries in VHC logs:" -ForegroundColor Red
           $findings | ForEach-Object {
             Write-Host "  [$($_.Pattern)] $($_.File):$($_.Line) — $($_.Text)" -ForegroundColor Red
+            $beforeLine = $_.Line - @($_.Before).Count
+            foreach ($before in @($_.Before)) {
+              Write-Host "      $($beforeLine): $($before.Substring(0, [Math]::Min($before.Length, 300)))"
+              $beforeLine++
+            }
           }
           Write-Host ""
           Write-Host "VHC exited 0 but logged errors — this indicates partial data collection failure." -ForegroundColor Red
@@ -1915,25 +1987,6 @@ jobs:
         echo "report_path=$($latestReport.FullName)" >> $env:GITHUB_OUTPUT
         echo "report_name=$($latestReport.Name)" >> $env:GITHUB_OUTPUT
     
-    - name: Upload health check report
-      if: always() && steps.find_report.outputs.report_path
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-      with:
-        name: health-check-report-${{ github.run_number }}-v12
-        path: ${{ steps.find_report.outputs.report_path }}
-        retention-days: 30
-
-    - name: Upload PDF and PPTX exports
-      if: always() && steps.find_report.outputs.report_path
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-      with:
-        name: health-check-exports-${{ github.run_number }}-v12
-        path: |
-          C:\temp\vHC\vHC-Report\*.pdf
-          C:\temp\vHC\vHC-Report\*.pptx
-        if-no-files-found: error
-        retention-days: 30
-
     - name: Validate session report generation
       if: always()
       run: |
@@ -2018,11 +2071,25 @@ jobs:
       # Test-VhcLiveRun.ps1 -Check CsvOutputs: enumerates every CSV the collectors can write and
       # fails (naming the CSV and the collector that writes it) on a missing required file, a broken
       # header, or an empty required file. Expectations: .github/scripts/live-csv-expectations.json.
+      # This lab runs with VHC_EXPERIMENTS unset (the GA default path), so -ExperimentsOff makes the
+      # Orphaned & Superseded CSVs allowed-either-way here; vbr-2 and vbr-13-sql still require them.
       if: always()
       env:
         LAB_PROFILE: vbr-12
       run: |
-        & "$env:GITHUB_WORKSPACE\.github\scripts\Test-VhcLiveRun.ps1" -Check CsvOutputs -LabProfile $env:LAB_PROFILE
+        & "$env:GITHUB_WORKSPACE\.github\scripts\Test-VhcLiveRun.ps1" -Check CsvOutputs -LabProfile $env:LAB_PROFILE -ExperimentsOff
+
+    - name: Assert config DB type
+      # vbrinfo DbType must be PostgreSql (local run: read from the registry). Empty or Unknown fails.
+      if: always()
+      run: |
+        & "$env:GITHUB_WORKSPACE\.github\scripts\Test-VhcLiveRun.ps1" -Check DbType -ExpectedDbType PostgreSql
+
+    - name: Check Entra tenant job retention (informational)
+      # No Entra tenant here is the normal case (INFO, passes). A tenant job with a non-numeric RetentionPolicy only warns.
+      if: always()
+      run: |
+        & "$env:GITHUB_WORKSPACE\.github\scripts\Test-VhcLiveRun.ps1" -Check EntraTenantJob -Informational
 
     - name: Validate CSV column schemas
       # P2-1: extract to composite action
@@ -2186,8 +2253,8 @@ jobs:
       if: always() && steps.run_healthcheck.outcome != 'skipped'
       env:
         VBR_HOST: ${{ secrets.VBR_HOST }}
-        # Reveals gated sections (Orphaned & Superseded Backups may be hidden without it).
-        VHC_EXPERIMENTS: '1'
+        # Deliberately NO VHC_EXPERIMENTS: this lab exercises the flag-off path customers run.
+        # vbr-2 and vbr-13-sql set it to keep the experimental sections tested.
       run: |
         $exePath = "$env:GITHUB_WORKSPACE\test-run\VeeamHealthCheck.exe"
         # Same invocation as the main run step above: no credentials, the runner is the VBR server.
@@ -2209,23 +2276,43 @@ jobs:
           Pop-Location
         }
     - name: Validate scrubbed output
+      id: scrub_validate
       if: always() && steps.scrub_run.outputs.pass_start != ''
       env:
         VBR_HOST: ${{ secrets.VBR_HOST }}
         PASS_START: ${{ steps.scrub_run.outputs.pass_start }}
       run: |
-        # The real hostname must appear nowhere in the scrubbed HTML or JSON, and the Orphaned &
-        # Superseded Backups section (HTML) and OrphanedSupersededBackups key (JSON) must be present.
-        & "$env:GITHUB_WORKSPACE\.github\scripts\Test-VhcLiveRun.ps1" -Check Scrub -ScrubHost $env:VBR_HOST -NewerThan ([datetime]$env:PASS_START)
+        # The real hostname must appear nowhere in the scrubbed HTML or JSON, and (flag off) the Orphaned &
+        # Superseded Backups section and nav link must be ABSENT from the HTML (-ExperimentsOff).
+        & "$env:GITHUB_WORKSPACE\.github\scripts\Test-VhcLiveRun.ps1" -Check Scrub -ScrubHost $env:VBR_HOST -NewerThan ([datetime]$env:PASS_START) -ExperimentsOff
 
-    - name: Upload health check logs
-      if: always()
+    # Only the scrubbed report is ever published: this repo is public, so artifacts are world-readable.
+    # The upload is gated on -Check Scrub passing, so a scrub leak fails the job instead of shipping.
+    - name: Find scrubbed report
+      id: find_scrubbed
+      if: always() && steps.scrub_validate.outcome == 'success'
+      env:
+        PASS_START: ${{ steps.scrub_run.outputs.pass_start }}
+      run: |
+        # Same selection as Test-VhcLiveRun.ps1 -Check Scrub: newest HTML in the anonymous-report dir written since pass_start.
+        $passStart = [datetime]$env:PASS_START
+        $scrubbed = Get-ChildItem -Path 'C:\temp\vHC\vHC-AnonymousReport' -Filter '*.html' -File |
+          Where-Object { $_.LastWriteTime -ge $passStart } |
+          Sort-Object LastWriteTime -Descending | Select-Object -First 1
+        if (-not $scrubbed) {
+          Write-Host "::error::No scrubbed HTML report found for this pass"
+          exit 1
+        }
+        echo "report_path=$($scrubbed.FullName)" >> $env:GITHUB_OUTPUT
+
+    - name: Upload scrubbed health check report
+      if: always() && steps.scrub_validate.outcome == 'success' && steps.find_scrubbed.outputs.report_path
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
-        name: health-check-logs-${{ github.run_number }}-v12
-        path: C:\temp\vHC\Original\Log\*.log
-        if-no-files-found: warn
-        retention-days: 7
+        name: health-check-report-${{ github.run_number }}-v12
+        path: ${{ steps.find_scrubbed.outputs.report_path }}
+        if-no-files-found: error
+        retention-days: 30
 
     - name: Cleanup
       if: always()
@@ -2242,6 +2329,104 @@ jobs:
         # if (Test-Path "C:\temp\vHC") {
         #   Remove-Item -Path "C:\temp\vHC" -Recurse -Force
         # }
+
+  # GUI end-to-end: drives the real published exe with FlaUI (UI Automation) on the lab VBR 13 box.
+  # Proves what Avalonia.Headless cannot: the real Win32 window, the console staying hidden, the native
+  # folder picker, and a full scrubbed Run from the GUI producing a report.
+  #
+  # - Serialised after integration-test-vbr-13-sql (it runs VHC on the same box and both write to disk), and
+  #   it runs whether that job passed or failed. No other job needs it yet, so it cannot block a release.
+  # - Needs an INTERACTIVE desktop session. A runner installed as a Windows service is in session 0 and has no
+  #   desktop; the first step fails fast with a clear message instead of hanging.
+  # - This repo is public and artifacts/logs are world-readable. Nothing from the run is uploaded (not the
+  #   report, the logs or the screenshots, which show the host name and paths) and the tests redact the machine
+  #   identity from anything they print.
+  # - Off until an interactive runner exists: it targets the `vbr-13-sql-gui` label (a second runner on the
+  #   VBR 13 box, started from a logged-on desktop rather than as a service) and runs only when the repository
+  #   variable GUI_E2E_ENABLED is 'true'. Until then it is skipped, so dev runs stay green, and pre-PR GUI
+  #   coverage comes from `vhc-verify.sh winhost --gui` (features/windows-host.md).
+  gui-e2e:
+    needs: [build-and-test, integration-test-vbr-13-sql]
+    runs-on: [self-hosted, vbr-13-sql-gui]
+    if: always() && vars.GUI_E2E_ENABLED == 'true' && github.event_name != 'pull_request' && needs.build-and-test.result == 'success'
+    timeout-minutes: 60
+    permissions:
+      contents: read
+
+    steps:
+    - name: Session probe (GUI tests need an interactive desktop)
+      run: |
+        $sessionId = (Get-Process -Id $PID).SessionId
+        $interactive = [Environment]::UserInteractive
+        Write-Host "Runner process session id: $sessionId; Environment.UserInteractive: $interactive"
+        if ($sessionId -eq 0 -or -not $interactive) {
+          Write-Host "::error::runner is a Windows service in session 0; GUI tests need the runner started from an interactive logon (run.cmd at logon, auto-logon, no screen lock)"
+          exit 1
+        }
+        if (Get-Process -Name LogonUI -ErrorAction SilentlyContinue) {
+          Write-Host "::error::the interactive session is locked (LogonUI is running); GUI tests need an unlocked desktop (auto-logon, no screen lock)"
+          exit 1
+        }
+
+    - name: Checkout repository
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+    - name: Setup .NET
+      uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+      with:
+        dotnet-version: '10.0.x'
+
+    - name: Download ZIP artifact
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      with:
+        name: veeam-healthcheck-zip
+        path: ${{ github.workspace }}/test-download
+
+    - name: Extract ZIP
+      run: |
+        $zipFile = Get-ChildItem "${{ github.workspace }}\test-download\*.zip" | Select-Object -First 1
+        $extractPath = "${{ github.workspace }}\test-run"
+        Write-Host "Extracting: $($zipFile.Name)" -ForegroundColor Cyan
+        Expand-Archive -Path $zipFile.FullName -DestinationPath $extractPath -Force
+        if (-not (Test-Path "$extractPath\VeeamHealthCheck.exe")) {
+          Write-Host "Extraction failed - EXE not found" -ForegroundColor Red
+          exit 1
+        }
+
+    - name: Run GUI E2E tests
+      env:
+        VHC_E2E_EXE: ${{ github.workspace }}\test-run\VeeamHealthCheck.exe
+        VHC_E2E_LIVE: '1'
+        VHC_E2E_OUT: ${{ runner.temp }}\vhc-e2e
+        VHC_E2E_RUN_TIMEOUT_MIN: '30'
+      run: |
+        dotnet test vHC/VhcGuiE2ETests/VhcGuiE2ETests.csproj `
+          --configuration Release `
+          --verbosity normal `
+          --logger "console;verbosity=detailed"
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    - name: Log screenshot facts (not uploaded)
+      if: always()
+      run: |
+        # The window screenshot shows the lab host name and paths, so it stays on the runner. Log only name, size and dimensions.
+        Add-Type -AssemblyName System.Drawing
+        $shots = Get-ChildItem "${{ runner.temp }}\vhc-e2e\screenshots\*.png" -ErrorAction SilentlyContinue
+        if (-not $shots) { Write-Host "No screenshots were produced."; exit 0 }
+        foreach ($shot in $shots) {
+          $img = [System.Drawing.Image]::FromFile($shot.FullName)
+          try { Write-Host "$($shot.Name): $($img.Width)x$($img.Height)px, $($shot.Length) bytes (not uploaded)" } finally { $img.Dispose() }
+        }
+
+    - name: Cleanup
+      if: always()
+      continue-on-error: true
+      run: |
+        # Each test kills only the PID it started. Nothing is killed by name here either.
+        Start-Sleep -Seconds 2
+        foreach ($dir in @("${{ github.workspace }}\test-run", "${{ github.workspace }}\test-download", "${{ runner.temp }}\vhc-e2e")) {
+          if (Test-Path $dir) { Remove-Item -Path $dir -Recurse -Force -ErrorAction SilentlyContinue }
+        }
 
   # VirusTotal scan - runs on master (full release gate) and dev (pre-release gate)
   virustotal-scan:
@@ -2507,6 +2692,14 @@ jobs:
     runs-on: windows-latest
     # Production releases only come from this environment (master only, requires approval)
     environment: production
+    # A job-level block replaces the workflow-level one, so the three existing grants are restated;
+    # id-token + attestations are the additions, needed to sign the build provenance attestation.
+    permissions:
+      contents: write
+      checks: write
+      pull-requests: write
+      id-token: write
+      attestations: write
     # Strict security gate: only create release with zero VirusTotal detections
     if: |
       github.ref == 'refs/heads/master' &&
@@ -2656,6 +2849,11 @@ jobs:
         $n.Add("(Get-FileHash `"VeeamHealthCheck-$version.zip`").Hash")
         $n.Add('```')
         $n.Add("")
+        $n.Add("**Build Provenance** (proves this ZIP was built by this repository's public workflow):")
+        $n.Add('```')
+        $n.Add("gh attestation verify VeeamHealthCheck-$version.zip --repo $repo")
+        $n.Add('```')
+        $n.Add("")
         $n.Add("### 📋 Requirements")
         $n.Add("- Windows 10 (1607) or later, or Windows Server 2012 or later")
         $n.Add("- .NET 10 runtime (included in self-contained build)")
@@ -2698,6 +2896,13 @@ jobs:
       with:
         app-id: ${{ secrets.RELEASE_APP_ID }}
         private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+
+    # Sign a build provenance attestation for the exact ZIP that gets published. It runs before the
+    # release is created, so a failed attestation stops the release rather than shipping an unsigned ZIP.
+    - name: Attest build provenance
+      uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      with:
+        subject-path: release-files/VeeamHealthCheck-${{ needs.build-and-test.outputs.version }}.zip
 
     - name: Create GitHub Release
       id: create_release

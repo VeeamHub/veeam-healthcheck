@@ -18,7 +18,7 @@ Every flag `CArgsParser.ParseAllArgs` recognizes, matched case-sensitively excep
 |---|---|
 | `/help` | Prints the help menu. |
 | `/run` | Runs a health check. |
-| `/show:files` | Opens the output folder in Explorer afterwards (also `/show:report`, `/show:all`). |
+| `/show:files` | Opens the output folder in Explorer afterwards (also `/show:report`, which opens the HTML report instead, and `/show:all`, which is accepted but sets nothing). |
 | `/days:7` | Report window in days (also `/days:30`, `/days:90`, `/days:12`). |
 | `/gui` | Opens the GUI. |
 | `/lite` | Implies `/run`; skips the per-job HTML exports. |
@@ -56,7 +56,7 @@ Preconditions:
 Two subcommands drive this surface and assert on logs, exit codes and the (absent) output folder:
 
 - `vhc-verify.sh cli-checks <ID>` covers `/help`, `/bogus`, a nonexistent `/import` path, an `/import` dir with no CSVs, and the `/import:<path>` colon form. Ends with `CLI-CHECKS: verified` and `assertions: 19/19 passed`.
-- `vhc-verify.sh cli-matrix <ID>` combines `/import` with the other flags and asserts per flag (below). Ends with `CLI-MATRIX: verified` and `assertions: 40/40 passed`.
+- `vhc-verify.sh cli-matrix <ID>` combines `/import` with the other flags and asserts per flag (below). Ends with `CLI-MATRIX: verified` and `assertions: 42/42 passed`.
 
 The bullets below are the underlying recipes, for driving a case by hand:
 
@@ -72,12 +72,12 @@ Semantics are from `CArgsParser.ParseAllArgs`. Each case runs `/import=<golden c
 
 | Flag | What is asserted |
 |---|---|
-| (none) | VBR html + json written; header says `7 day report`; `id="jobsummary"` present |
-| `/lite` | exit 0; VBR html + json still written (the parser sets `RunFullReport`). Per-job HTML exports do not exist on the import path either way, so `/lite` cannot be told apart from the baseline here; that difference needs a live collection |
+| (none) | VBR html + json written; header says `7 day report`; `id="jobsummary"` present; a `vHC-Report/JobSessionReports/` folder is created |
+| `/lite` | exit 0; VBR html + json still written (the parser sets `RunFullReport`); **no** `vHC-Report/JobSessionReports/` folder. The per-job export runs on the import path too (`CHtmlCompiler` calls `IndividualJobHtmlBuilder` while `EXPORTINDIVIDUALJOBHTMLS` is set, and `/lite` clears it), so the folder is what tells `/lite` apart. The baseline's folder is empty because the golden session rows are from 2024 and fall outside every day window, so the per-job file *content* is still unproven here |
 | `/security` | `Report_VBR_Security_*.html` written; log has `Starting Security Report generation`; **no** full VBR report and **no** json |
 | `/days:7`, `12`, `30`, `90` | log `Days set to N`; report header `N day report` |
 | `/debug` | the log has `DEBUG` lines (114 vs 0 for the baseline) |
-| `/show:files`, `/show:report`, `/show:all` | exit 0, report written, nothing launched (CLI mode forces open-explorer/open-html off) |
+| `/show:files`, `/show:report`, `/show:all` | exit 0, report written. CLI mode forces only open-explorer off: `/show:files` and `/show:all` log `HTML not opened. Option not enabled`, but `/show:report` logs `opening html` and hands each generated HTML to the OS default handler (on a desktop session that opens browser tabs). The log line `Setting openexplorer & openhtml to false` is wrong about open-html |
 | `/scrub:false` | log `Setting SCRUB = false`; real names still present |
 | `/pptx` | `Report_VBR_*.pptx` written and is a valid OOXML zip containing `ppt/presentation.xml` |
 
@@ -85,8 +85,8 @@ Not driven: `/pdf` (DinkToPdf's native library throws an unhandled `NullReferenc
 
 ## Gotchas
 
-- Exit code is `0` for every case above, including the failed import: `EntryPoint.Main` returns 0 unless an exception escapes. Assert on log lines and on the files in the output folder.
+- Exit code is `0` for every case above, including the failed import: `EntryPoint.Main` returns 0 unless an exception escapes. Assert on log lines and on the files in the output folder. The undriven credential paths bypass `Main` with `Environment.Exit` instead: `/silent` with `/savecreds` exits 2, `/savecreds` exits with its flow's code, and a bad `/credfile=` exits 6.
 - Argument parsing is covered in depth by unit tests (`vHC/VhcXTests/CArgsParserTEST.cs`, `Startup/`); run them via [build-and-tests](./build-and-tests.md) for flag-combination logic that is not worth driving by hand.
 - `/help` on non-Windows prints several `WARN Script unblock failed ... kernel32` blocks before the menu. Ignore them.
-- Collection-intent flags (`/vbr`, `/vb365`, `/host=`, `/remote`) imply `/run` and then try to collect, so on macOS they fail on missing Veeam components; do not use them for verification here.
+- Collection-intent flags (`/vbr`, `/vb365`, `/host=`, `/remote`) imply `/run` and then try to collect, so on macOS they fail on missing Veeam components; do not use them for verification here. The exception is `/remote` without `/host=`: it logs `Remote execution selected but no host defined` and exits 0 before collecting, through `Environment.Exit(0)` rather than by returning from `Main`.
 - No-argument launch and `/gui` fail on macOS with an Avalonia/native-library exception in `LaunchUi`. That is the platform limit, not a regression.

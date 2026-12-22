@@ -488,6 +488,14 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR
             }
         }
 
+        internal static string SidebarIconTag()
+        {
+            string iconB64 = GetIconAsBase64();
+            return string.IsNullOrEmpty(iconB64)
+                ? null
+                : $"<img src=\"data:image/x-icon;base64,{iconB64}\" style=\"width:36px;height:36px;object-fit:contain;margin-bottom:12px;display:block\" alt=\"Veeam Health Check\">";
+        }
+
         internal string BuildSidebar()
         {
             string nav = "";
@@ -522,7 +530,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR
                 this.form.NavLink("extents", VbrLocalizationHelper.NavSobrExtLink) +
                 this.form.NavLink("capextents", VbrLocalizationHelper.NavCapTierLink) +
                 this.form.NavLink("archextents", VbrLocalizationHelper.NavArchTierLink) +
-                this.form.NavLink("objstorage", VbrLocalizationHelper.NavObjStorageLink);
+                this.form.NavLink("objstorage", VbrLocalizationHelper.NavObjStorageLink) +
+                this.form.NavLink("locations", "Locations");
 
             // Ships dark behind VHC_EXPERIMENTS; CHtmlBodyHelper gates the section itself on the same flag.
             if (CFeatureFlags.ExperimentsEnabled)
@@ -574,13 +583,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR
             nav += this.form.NavSection(VbrLocalizationHelper.NavMiscSection,
                 this.form.NavLink("regkeys", VbrLocalizationHelper.NavRegKeyLink));
 
-            // Build icon tag
-            string iconB64 = GetIconAsBase64();
-            string iconImgTag = string.IsNullOrEmpty(iconB64)
-                ? null
-                : $"<img src=\"data:image/x-icon;base64,{iconB64}\" style=\"width:36px;height:36px;object-fit:contain;margin-bottom:12px;display:block\" alt=\"Veeam Health Check\">";
-
-            return this.form.Sidebar(nav, iconImgTag);
+            return this.form.Sidebar(nav, SidebarIconTag());
         }
 
         #endregion
@@ -620,16 +623,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR
 
         private string FormFooter()
         {
-            string jsScript = GetEmbeddedCssContent("ReportScript.js");
-            string s = this.form.MainContentEnd(); // close <main>
-            s += "<footer>";
-            s += "<a>vHC Version: " + CVersionSetter.GetFileVersion() + "</a>";
-            s += "</footer>";
-            s += "<script type=\"text/javascript\">";
-            s += jsScript;
-            s += "</script>";
-            s += "</body></html>";
-            return s;
+            return this.form.ReportFooter();
         }
 
         #endregion
