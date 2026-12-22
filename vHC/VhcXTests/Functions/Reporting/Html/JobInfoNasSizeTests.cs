@@ -146,8 +146,8 @@ public sealed class JobInfoNasSizeTests
         ReplaceNasBackupCsv(
             report.Input,
             "\"Id\",\"Name\",\"Description\",\"JobType\",\"OnDiskGB\",\"SourceGB\"" + Environment.NewLine
-            + "\"eeee5555-ffff-0000-1111-222255555555\",\"NAS-FileShare-Backup\",\"d\",\"NAS Backup\",\"" + first + "\",\"" + first + "\"" + Environment.NewLine
-            + "\"ffff6666-0000-1111-2222-333366666666\",\"NAS-Archive-Backup\",\"d\",\"NAS Backup\",\"" + second + "\",\"" + second + "\"" + Environment.NewLine);
+            + "\"eeee5555-ffff-0000-1111-222255555555\",\"NAS-FileShare-Backup\",\"d\",\"NAS Backup\",\"1.5\",\"" + first + "\"" + Environment.NewLine
+            + "\"ffff6666-0000-1111-2222-333366666666\",\"NAS-Archive-Backup\",\"d\",\"NAS Backup\",\"2.5\",\"" + second + "\"" + Environment.NewLine);
 
         string html;
         var host = new CultureInfo(reportCulture);
@@ -167,6 +167,75 @@ public sealed class JobInfoNasSizeTests
         Assert.True(total.Success, "NAS Backup Jobs summary table not found");
         Assert.Equal("2", total.Groups["count"].Value);
         Assert.Equal(1281.25, double.Parse(total.Groups["total"].Value, NumberStyles.Float, host), 9);
+    }
+
+    [Fact]
+    public void RunFullVbrReport_NasTotalsFromGoldenCsv_SumsSourceNotOnDisk()
+    {
+        using var report = new GoldenVbrReport();
+
+        string html = WebUtility.HtmlDecode(report.Generate(scrub: false));
+
+        Assert.Equal("2560.00", NasTotalCell.Match(html).Groups["total"].Value);
+    }
+
+    [Theory]
+    [InlineData("", "", "Not reported")]
+    [InlineData("512", "", "512.00 GB (1 of 2 jobs not reported)")]
+    public void RunFullVbrReport_NasSourceSizeBlank_SaysSoInsteadOfUsingOnDisk(string first, string second, string expected)
+    {
+        using var report = new GoldenVbrReport();
+        ReplaceNasBackupCsv(
+            report.Input,
+            "\"Id\",\"Name\",\"JobType\",\"OnDiskGB\",\"SourceGB\"" + Environment.NewLine
+            + "\"eeee5555-ffff-0000-1111-222255555555\",\"NAS-FileShare-Backup\",\"NAS Backup\",\"77\",\"" + first + "\"" + Environment.NewLine
+            + "\"ffff6666-0000-1111-2222-333366666666\",\"NAS-Archive-Backup\",\"NAS Backup\",\"88\",\"" + second + "\"" + Environment.NewLine);
+
+        string html = WebUtility.HtmlDecode(report.Generate(scrub: false));
+
+        Assert.Matches("NAS Backup Jobs.*?<td[^>]*>2</td><td[^>]*>" + Regex.Escape(expected) + "</td>", html);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RunFullVbrReport_NasShares_HaveTheirOwnJsonSectionWithMatchingHeaders(bool scrub)
+    {
+        using var report = new GoldenVbrReport();
+        File.WriteAllText(
+            Path.Combine(report.Input, "_NasShareStats.csv"),
+            "ServerId,ShareType,Status,ProtectedSize,FilesCount,FoldersCount,LastCompletedBackup" + Environment.NewLine
+            + "share-1,SMB,Complete,2199023255552,125000,900,2026-01-05T00:00:00" + Environment.NewLine
+            + "share-2,SMB,NoCompletedBackup,,,," + Environment.NewLine);
+
+        string html = WebUtility.HtmlDecode(report.Generate(scrub));
+
+        using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllText(report.JsonPath));
+        var sections = json.RootElement.GetProperty("Sections");
+        var nas = sections.GetProperty("nasWorkloads");
+        string[] Cells(System.Text.Json.JsonElement row) => row.EnumerateArray().Select(c => c.GetString()!).ToArray();
+        Assert.Equal(new[] { "FileShareType", "TotalShareSize", "TotalFilesCount", "TotalFoldersCount" }, Cells(nas.GetProperty("Headers")));
+        Assert.Equal(new[] { "SMB", "2.00 TB", "125000", "900" }, Cells(nas.GetProperty("Rows")[0]));
+        Assert.Equal(new[] { "SMB", "No completed backup", "N/A", "N/A" }, Cells(nas.GetProperty("Rows")[1]));
+        Assert.DoesNotContain(sections.GetProperty("protectedWorkloads").GetProperty("Rows").EnumerateArray(), r => r[0].GetString()!.StartsWith("NAS-"));
+        Assert.Contains("<td>No completed backup</td><td>N/A</td><td>N/A</td>", html);
+        Assert.Contains("last completed backup", html);
+    }
+
+    [Theory]
+    [InlineData(",,Unreadable,,,,", true)]
+    [InlineData("", false)]
+    public void RunFullVbrReport_SomeNasBackupsUnreadable_SaysTheListMayBeIncomplete(string marker, bool expected)
+    {
+        using var report = new GoldenVbrReport();
+        File.WriteAllText(
+            Path.Combine(report.Input, "_NasShareStats.csv"),
+            "ServerId,ShareType,Status,ProtectedSize,FilesCount,FoldersCount,LastCompletedBackup" + Environment.NewLine
+            + "share-1,SMB,Complete,2048,1,1,2026-01-05T00:00:00" + Environment.NewLine + marker + Environment.NewLine);
+
+        string html = WebUtility.HtmlDecode(report.Generate(scrub: false));
+
+        Assert.Equal(expected, html.Contains("Some backups could not be read, so shares may be missing."));
     }
 
     private static readonly Regex NasTotalCell = new(
