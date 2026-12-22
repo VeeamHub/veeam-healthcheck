@@ -1,0 +1,8 @@
+"Type","Platform","Workloads","UsedInstances"
+"FileShare","","4","12"
+"Server","","2","2"
+"VM","Azure IaaS","52","52"
+"VM","Hyper-V","30","30"
+"VM","Nutanix AHV","1","1"
+"VM","Unmatched","6","6"
+"VM","VMware","184","184"

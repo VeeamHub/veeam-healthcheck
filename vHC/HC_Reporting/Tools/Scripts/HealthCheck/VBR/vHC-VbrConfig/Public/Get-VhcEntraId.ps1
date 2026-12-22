@@ -24,12 +24,12 @@ function Get-VhcEntraId {
     # when it throws (no Entra support or tenant) the rest are skipped, as before.
     $tenantOk = $true
     try {
-        $entraTenant = Get-VBREntraIDTenant
-
-        $entraIDTenant = [pscustomobject][ordered]@{
-            tenantName    = $entraTenant.Name
-            CacheRepoName = $entraTenant.cacherepository.name
-        }
+        $entraIDTenant = @(Get-VBREntraIDTenant | Where-Object { $_ } | ForEach-Object {
+            [pscustomobject][ordered]@{
+                tenantName    = $_.Name
+                CacheRepoName = $_.cacherepository.name
+            }
+        })
     } catch {
         $tenantOk = $false
         Write-LogFile ($message + "FAILED!")
@@ -40,16 +40,17 @@ function Get-VhcEntraId {
     if ($tenantOk) {
         $failed = $false
         try {
-            $eIdLogJobs = Get-VBREntraIDLogsBackupJob
-            $entraIdLogJobs = [pscustomobject][ordered]@{
-                Name                   = $eIdLogJobs.Name
-                Tenant                 = $eIdLogJobs.BackupObject.Tenant.Name
-                shortTermRetType       = $eIdLogJobs.Name
-                ShortTermRepo          = $eIdLogJobs.ShortTermBackupRepository.Name
-                ShortTermRepoRetention = $eIdLogJobs.ShortTermRetentionPeriod
-                CopyModeEnabled        = $eIdLogJobs.EnableCopyMode
-                SecondaryTarget        = $eIdLogJobs.SecondaryTarget
-            }
+            $entraIdLogJobs = @(Get-VBREntraIDLogsBackupJob | Where-Object { $_ } | ForEach-Object {
+                [pscustomobject][ordered]@{
+                    Name                   = $_.Name
+                    Tenant                 = $_.BackupObject.Tenant.Name
+                    shortTermRetType       = $_.Name
+                    ShortTermRepo          = $_.ShortTermBackupRepository.Name
+                    ShortTermRepoRetention = $_.ShortTermRetentionPeriod
+                    CopyModeEnabled        = $_.EnableCopyMode
+                    SecondaryTarget        = $_.SecondaryTarget
+                }
+            })
         } catch {
             $failed = $true
             Write-LogFile "Error on Entra ID collection (Get-VBREntraIDLogsBackupJob). $($_.Exception.Message)" -LogLevel "ERROR"
@@ -57,11 +58,12 @@ function Get-VhcEntraId {
         }
 
         try {
-            $eIdTenantBackup = Get-VBREntraIDTenantBackupJob
-            $entraIdTenantJobs = [pscustomobject][ordered]@{
-                Name            = $eIdTenantBackup.Tenant.Name
-                RetentionPolicy = $eIdTenantBackup.RetentionPolicy
-            }
+            $entraIdTenantJobs = @(Get-VBREntraIDTenantBackupJob | Where-Object { $_ } | ForEach-Object {
+                [pscustomobject][ordered]@{
+                    Name            = $_.Tenant.Name
+                    RetentionPolicy = $_.RetentionPolicy
+                }
+            })
         } catch {
             $failed = $true
             Write-LogFile "Error on Entra ID collection (Get-VBREntraIDTenantBackupJob). $($_.Exception.Message)" -LogLevel "ERROR"

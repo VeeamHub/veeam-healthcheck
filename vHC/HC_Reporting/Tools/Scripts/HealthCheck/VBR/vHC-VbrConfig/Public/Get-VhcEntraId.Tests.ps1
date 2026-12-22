@@ -64,4 +64,21 @@ Describe 'Get-VhcEntraId' {
         @($script:Logs | Where-Object Level -eq 'ERROR').Count | Should -Be 1
         Should -Invoke Add-VhciModuleError -Times 1 -Exactly
     }
+
+    It 'several tenants and jobs: one row each' {
+        Mock Get-VBREntraIDTenant { foreach ($n in 't1', 't2') { [pscustomobject]@{ Name = $n; cacherepository = [pscustomobject]@{ name = "cache-$n" } } } }
+        Mock Get-VBREntraIDLogsBackupJob {
+            foreach ($n in 't1', 't2') {
+                [pscustomobject]@{ Name = "log-$n"; BackupObject = [pscustomobject]@{ Tenant = [pscustomobject]@{ Name = $n } }
+                    ShortTermBackupRepository = [pscustomobject]@{ Name = 'r' }; ShortTermRetentionPeriod = 7; EnableCopyMode = $false; SecondaryTarget = $null }
+            }
+        }
+        Mock Get-VBREntraIDTenantBackupJob { foreach ($n in 't1', 't2') { [pscustomobject]@{ Tenant = [pscustomobject]@{ Name = $n }; RetentionPolicy = 14 } } }
+        Get-VhcEntraId
+        foreach ($f in '_entraTenants.csv', '_entraLogJob.csv', '_entraTenantJob.csv') { @($script:Exports[$f]).Count | Should -Be 2 }
+        @($script:Exports['_entraTenants.csv'].tenantName) | Should -Be @('t1', 't2')
+        @($script:Exports['_entraTenants.csv'].CacheRepoName) | Should -Be @('cache-t1', 'cache-t2')
+        @($script:Exports['_entraLogJob.csv'].Tenant) | Should -Be @('t1', 't2')
+        @($script:Exports['_entraTenantJob.csv'].Name) | Should -Be @('t1', 't2')
+    }
 }

@@ -113,9 +113,9 @@ Job success rate above 100%, Protected Workloads at 0 or far below the real coun
 This is not a counting bug. The two numbers come from different places:
 
 - The License Summary shows what `Get-VBRInstalledLicense` returns, unchanged (`Get-VhcLicense.ps1`).
-- Protected Workloads is Health Check's own count. For VMware and Hyper-V it compares the live inventory with the names on the newest restore points, and it also covers physical machines, NAS and Entra. "Vi" means VMware only. A platform the collector does not cover, such as Nutanix AHV, uses license instances but does not appear in Protected Workloads.
+- Protected Workloads is Health Check's own count. For VMware and Hyper-V it compares the live inventory with the names on the newest restore points, and it also covers physical machines, NAS and Entra. "Vi" means VMware only.
 
-The Protected Workloads count is meant to show unprotected workloads, not license use. Known issue: <https://github.com/VeeamHub/veeam-healthcheck/issues/183>.
+The Protected Workloads count is meant to show unprotected workloads, not license use. After 3.2.0 (on the `dev` branch, ships in the next release) the section also shows which workload types and platforms use the license, and counts protected workloads on other platforms such as Nutanix AHV and cloud VMs. See <https://github.com/VeeamHub/veeam-healthcheck/issues/183>.
 
 ## Which PowerShell version do I need?
 

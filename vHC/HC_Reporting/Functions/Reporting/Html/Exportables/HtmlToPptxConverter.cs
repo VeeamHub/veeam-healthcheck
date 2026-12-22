@@ -1478,6 +1478,12 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.Exportables
             // Document order, so a section with no table of its own still yields its heading.
             foreach (IElement node in document.QuerySelectorAll("table, .section-card"))
             {
+                // Long lists opt out of the deck; their section still gets its title slide below.
+                if (node.Closest("[data-pptx=skip]") != null)
+                {
+                    continue;
+                }
+
                 if (node.LocalName == "table")
                 {
                     TableData tableData = ParseTable(node, ResolveTableTitle(node));

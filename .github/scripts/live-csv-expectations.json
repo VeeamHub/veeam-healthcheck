@@ -13,6 +13,7 @@
     "configBackup": "every VBR server has a configuration backup job object (enabled or not)",
     "orphanedSupersededBackupsMeta": "one-row signal file, written unconditionally by Get-VhcOrphanedSupersededBackups when VHC_EXPERIMENTS is on (see requiresExperiments)",
     "AllServersRequirementsComparison": "concurrency analysis emits a row for every server role; written on all three labs",
+    "ProtectedStatus": "one row per platform, written unconditionally by Get-VhcProtectedWorkloads",
     "CollectionManifest": "written unconditionally at the end of Get-VBRConfig.ps1 (not in the collector log, so not observed in run 38980131816)"
   },
   "requiresExperiments": {

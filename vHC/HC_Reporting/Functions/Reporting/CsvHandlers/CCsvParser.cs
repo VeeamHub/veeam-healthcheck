@@ -54,6 +54,9 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
         public readonly string physNotProtected = "PhysNotProtected";
         public readonly string HvProtected = "HvProtected";
         public readonly string HvUnprotected = "HvUnprotected";
+        public readonly string otherProtected = "OtherProtected";
+        public readonly string protectedStatus = "ProtectedStatus";
+        public readonly string licUsage = "LicUsage";
         public readonly string malware = "malware_settings";
         public readonly string malwareObjects = "malware_infectedobject";
         public readonly string malwareEvents = "malware_events";
@@ -708,6 +711,18 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
 
 
             return Enumerable.Empty<CWaitsCsv>();
+        }
+
+        public IEnumerable<COtherProtected> OtherProtectedReader() => this.ReadVbr<COtherProtected>(this.otherProtected);
+
+        public IEnumerable<CProtectedStatus> ProtectedStatusReader() => this.ReadVbr<CProtectedStatus>(this.protectedStatus);
+
+        public IEnumerable<CLicenseUse> LicenseUseReader() => this.ReadVbr<CLicenseUse>(this.licUsage);
+
+        private IEnumerable<T> ReadVbr<T>(string file)
+        {
+            var res = this.VbrFileReader(file);
+            return res != null ? ReadAll<T>(res) : Enumerable.Empty<T>();
         }
 
         public IEnumerable<CViProtected> ViProtectedReader()
