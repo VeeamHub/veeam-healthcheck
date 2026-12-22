@@ -156,6 +156,19 @@ Describe 'Get-VhcProtectedWorkloads' {
         $rows.Count | Should -Be 3
     }
 
+    It 'a copy with no platform in its label takes the platform of the backup it copies' {
+        $id = [guid]::NewGuid(); $azId = [guid]::NewGuid()
+        Mock Get-VBRBackup {
+            New-Backup 'Backup Copy' 'EAHV' @((New-Point 'n1' $id))
+            New-Backup 'Backup Copy' 'ECustomPlatform' @((New-Point 'az1' $azId), (New-Point 'lost'))
+            New-Backup 'Nutanix AHV Backup' 'EAHV' @((New-Point 'n1' $id))
+            New-Backup 'Azure IaaS Backup' 'ECustomPlatform' @((New-Point 'az1' $azId))
+        }
+        Get-VhcProtectedWorkloads
+        @($script:Exports['_OtherProtected.csv'] | ForEach-Object { "$($_.Platform)/$($_.Name)" }) |
+            Should -Be @('Azure IaaS/az1', 'Nutanix AHV/n1', 'Unknown/lost')
+    }
+
     It 'a platform that throws is Failed, and the others are still collected' {
         Mock Find-VBRViEntity { throw 'vCenter unreachable' }
         Mock Get-VBRBackup { New-Backup 'Hyper-V Backup' 'EHyperV' @((New-Point 'a')) }

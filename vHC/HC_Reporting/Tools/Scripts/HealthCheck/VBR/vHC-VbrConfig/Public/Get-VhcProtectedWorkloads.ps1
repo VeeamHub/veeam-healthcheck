@@ -52,9 +52,10 @@ function Get-VhcProtectedWorkloads {
             if ($type -like 'Hyper-V Backup*') { return 'Hyper-V' }
             if ($type -match '^(File|Object Storage)|Entra|Tape|Configuration') { return $null }
         }
+        if ($platform -eq 'EAHV') { return 'Nutanix AHV' }
+        # Cloud and plug-in platforms share one platform value, so only the label tells them apart.
         $label = ($type -replace '\s*Backup(\s+Copy)?$', '').Trim()
         if ($label) { return $label }
-        if ($platform) { return $platform -replace '^E', '' }
         return 'Unknown'
     }
 
@@ -72,13 +73,14 @@ function Get-VhcProtectedWorkloads {
     $platformById = @{}
     $backupsRead  = $true
     try {
-        foreach ($backup in @(Get-VBRBackup)) {
-            if ($null -eq $backup) { continue }
-            $platform = Get-BackupPlatformName -Backup $backup
-            if (-not $platform) { continue }
-            if (-not $names.ContainsKey($platform)) {
-                $names[$platform] = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
-            }
+        $backups = @(Get-VBRBackup | Where-Object { $_ } |
+            ForEach-Object { [pscustomobject]@{ Backup = $_; Platform = (Get-BackupPlatformName -Backup $_) } } |
+            Where-Object { $_.Platform })
+        # Unknown ones last: a copy whose label names no platform takes the platform of the backup it copies.
+        $ordered = @($backups | Where-Object { $_.Platform -ne 'Unknown' }) + @($backups | Where-Object { $_.Platform -eq 'Unknown' })
+        foreach ($entry in $ordered) {
+            $backup   = $entry.Backup
+            $platform = $entry.Platform
 
             $points = @()
             try { $points = @($backup.GetLastOibs($true)) }
@@ -94,9 +96,14 @@ function Get-VhcProtectedWorkloads {
             }
 
             foreach ($point in $points) {
-                [void]$names[$platform].Add([string]$point.Name)
-                $id = [string]$point.ObjectId
-                if ($id -and -not $platformById.ContainsKey($id)) { $platformById[$id] = $platform }
+                $id    = [string]$point.ObjectId
+                $owner = $platform
+                if ($platform -eq 'Unknown' -and $id -and $platformById.ContainsKey($id)) { $owner = $platformById[$id] }
+                if (-not $names.ContainsKey($owner)) {
+                    $names[$owner] = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+                }
+                [void]$names[$owner].Add([string]$point.Name)
+                if ($id -and -not $platformById.ContainsKey($id)) { $platformById[$id] = $owner }
             }
         }
     }
@@ -185,7 +192,7 @@ function Get-VhcProtectedWorkloads {
                     UsedInstances = [math]::Round([double]$used, 2).ToString([System.Globalization.CultureInfo]::InvariantCulture)
                 }
             })
-        if (-not $backupsRead) { $status['License'] = 'Partial' }
+        if (@($status.Values) -contains 'Partial' -or -not $backupsRead) { $status['License'] = 'Partial' }
     }
     catch {
         $status['License'] = 'Failed'

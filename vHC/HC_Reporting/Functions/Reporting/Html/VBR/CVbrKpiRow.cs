@@ -146,6 +146,11 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR
             unprot.ExceptWith(prot);
             var details = new CWorkloadDetails();
             var failed = new[] { CWorkloadDetails.VMware, CWorkloadDetails.HyperV, CWorkloadDetails.Physical }.Where(details.Failed).ToList();
+            if (details.Failed(CWorkloadDetails.Other))
+            {
+                failed.Add("Other platforms");
+            }
+
             return WithFailed(Protected(prot.Count, unprot.Count), failed);
         }
 

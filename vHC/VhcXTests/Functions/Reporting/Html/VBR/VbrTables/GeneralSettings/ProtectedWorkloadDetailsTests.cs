@@ -20,6 +20,7 @@ namespace VhcXTests.Functions.Reporting.Html.VBR.VbrTables.GeneralSettings
         private readonly bool originalScrub = CGlobals.Scrub;
         private readonly dynamic originalJson = CGlobals.FullReportJson;
         private readonly dynamic originalServers = CGlobals.ServerInfo;
+        private readonly dynamic originalParser = CGlobals.DtParser;
 
         public ProtectedWorkloadDetailsTests() : base("VhcProtectedDetails_")
         {
@@ -32,6 +33,7 @@ namespace VhcXTests.Functions.Reporting.Html.VBR.VbrTables.GeneralSettings
             CGlobals.Scrub = originalScrub;
             CGlobals.FullReportJson = originalJson;
             CGlobals.ServerInfo = originalServers;
+            CGlobals.DtParser = originalParser;
             base.Dispose();
         }
 
@@ -46,9 +48,9 @@ namespace VhcXTests.Functions.Reporting.Html.VBR.VbrTables.GeneralSettings
         private void Computers(string file, params string[] names) =>
             Write(file, names.Select(n => $"\"{n}\",\"Computer\"").Prepend("\"Name\",\"Type\"").ToArray());
 
-        private void Status(string vmware = "Collected", string hyperV = "Collected", string license = "Collected") =>
+        private void Status(string vmware = "Collected", string hyperV = "Collected", string license = "Collected", string other = "Collected") =>
             Write("_ProtectedStatus.csv", "\"Platform\",\"Status\"", $"\"VMware\",\"{vmware}\"", $"\"Hyper-V\",\"{hyperV}\"",
-                "\"Physical\",\"Collected\"", "\"Other\",\"Collected\"", $"\"License\",\"{license}\"");
+                "\"Physical\",\"Collected\"", $"\"Other\",\"{other}\"", $"\"License\",\"{license}\"");
 
         private static string Render(bool scrub = false)
         {
@@ -68,6 +70,7 @@ namespace VhcXTests.Functions.Reporting.Html.VBR.VbrTables.GeneralSettings
         [InlineData("XDC011", "DC01", false)]
         [InlineData("DC010.lab.local", "DC01", false)]
         [InlineData("dc01.a.local", "dc01.b.local", false)]
+        [InlineData("dc01.lab.local", "dc01.lab.local.example.org", false)]
         [InlineData("dc01", "", false)]
         [InlineData("dc01", null, false)]
         public void SameMachine_Names_MatchWholeNamesOnly(string a, string b, bool expected)
@@ -87,6 +90,7 @@ namespace VhcXTests.Functions.Reporting.Html.VBR.VbrTables.GeneralSettings
         [Fact]
         public void ServerXmlFromCsv_ServerNameIsPrefixOfAnother_VmCountedOnItsOwnServer()
         {
+            CGlobals.DtParser = new VeeamHealthCheck.Functions.Reporting.DataTypes.CDataTypesParser();
             CGlobals.ServerInfo = new() { new() { Id = "1", Name = "esx1", Type = "ESXi" }, new() { Id = "2", Name = "esx10", Type = "ESXi" } };
             Vms("_ViProtected.csv", "a");
             UnprotectedVms("_ViUnprotected.csv", ("b", "Vm"));
@@ -206,6 +210,29 @@ namespace VhcXTests.Functions.Reporting.Html.VBR.VbrTables.GeneralSettings
             Assert.Equal("1 / 1", card.Value);
             Assert.Contains("VMware not collected", card.Note);
             Assert.Equal(KpiTone.Warning, card.Tone);
+        }
+
+        [Fact]
+        public void KpiCard_OtherPlatformsFailed_NamesThem()
+        {
+            Status(other: "Failed");
+            Vms("_ViProtected.csv", "a");
+            Assert.Contains("Other platforms not collected", Kpi().Note);
+        }
+
+        [Fact]
+        public void AddProtectedWorkLoadsTable_OtherPartialWithoutRows_StillSaysIncomplete()
+        {
+            Status(other: "Partial");
+            Assert.Contains("other-platform workloads, so these numbers may be incomplete", Render());
+        }
+
+        [Fact]
+        public void AddProtectedWorkLoadsTable_LicensePartial_SaysPlatformsMayBeMissing()
+        {
+            Status(license: "Partial");
+            Write("_LicUsage.csv", "\"Type\",\"Platform\",\"Workloads\",\"UsedInstances\"", "\"VM\",\"Unmatched\",\"2\",\"2\"");
+            Assert.Contains("Some backups could not be read, so VMs may show as Unmatched", Render());
         }
 
         [Fact]

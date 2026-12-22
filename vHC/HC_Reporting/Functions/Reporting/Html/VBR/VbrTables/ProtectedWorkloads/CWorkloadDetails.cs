@@ -56,7 +56,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkl
 
         internal string PartialNote(string platform) =>
             this.Partial(platform)
-                ? $"<p class=\"subtext\">Veeam returned a warning while listing {platform} workloads, so these numbers may be incomplete. The collector log has the message.</p>"
+                ? $"<p class=\"subtext\">Veeam returned a warning while listing {(platform == Other ? "other-platform" : platform)} workloads, so these numbers may be incomplete. The collector log has the message.</p>"
                 : string.Empty;
 
         /// <summary>
@@ -70,8 +70,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkl
             }
 
             return a.Equals(b, StringComparison.OrdinalIgnoreCase)
-                || a.StartsWith(b + ".", StringComparison.OrdinalIgnoreCase)
-                || b.StartsWith(a + ".", StringComparison.OrdinalIgnoreCase);
+                || (!b.Contains('.') && a.StartsWith(b + ".", StringComparison.OrdinalIgnoreCase))
+                || (!a.Contains('.') && b.StartsWith(a + ".", StringComparison.OrdinalIgnoreCase));
         }
 
         internal string LicenseUseTable()
@@ -106,7 +106,8 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkl
                 "Licensed workloads",
                 "License instances these workloads use",
             }, rows);
-            return s + "<p class=\"subtext\">This is VBR's own license count. It includes workloads the tables below do not inventory, so the totals can differ.</p>";
+            return s + "<p class=\"subtext\">This is VBR's own license count. It includes workloads the tables below do not inventory, so the totals can differ.</p>"
+                + (this.Partial(License) ? "<p class=\"subtext\">Some backups could not be read, so VMs may show as Unmatched.</p>" : string.Empty);
         }
 
         internal string OtherPlatformsTable()
@@ -125,7 +126,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkl
                 .ToList();
             if (rows.Count == 0)
             {
-                return string.Empty;
+                return this.Partial(Other) ? title + this.PartialNote(Other) : string.Empty;
             }
 
             CHtmlTables.SetSectionPublic("otherPlatformWorkloads", headers, rows, string.Empty);
