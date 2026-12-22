@@ -4,9 +4,17 @@ function Get-VhciNasJob {
     <#
     .Synopsis
         Collects NAS backup jobs (with restore-point-based size metrics) and NAS backup copy jobs.
-        Exports _nasBackup.csv, _nasBCJ.csv.
+        Exports _nasBackup.csv, _NasShareStats.csv, _nasBCJ.csv.
         Size metrics use Get-VBRUnstructuredBackupRestorePoint + CNasBackup/.GetNasBackupShortTerm()
         rather than session Progress fields, which are unreliable when the latest session failed.
+
+        _NasShareStats.csv has one row per file share or bucket: the size, file count and folder
+        count of its newest COMPLETE restore point. An interrupted backup leaves a restore point
+        that reads 0, and VMC.log copies that 0. Status is Complete, NoCompletedBackup or
+        Unreadable; an Unreadable row without a ServerId means some shares are missing from the
+        file. When the restore points or their details cannot be read (a remote server or appliance),
+        the last successful session of the backup job supplies the same numbers. SizeIsMinimum says
+        that session skipped files, so the size is a lower bound. VMC.log is not needed, so this also works for a remote backup server or appliance.
 
         A job, backup or share that references a repository which no longer exists is skipped
         or left with blank sizes, logged as a WARNING and recorded for the report; every other
@@ -78,57 +86,121 @@ function Get-VhciNasJob {
                 Write-LogFile "Found $(@($unstructuredBackups).Count) unstructured backup chain(s)"
             }
 
+            $shareStats = [ordered]@{}
+            $shareStatsPartial = (-not $backupListing.Listed) -or $backupListing.Partial
+
+            $shareStatsDetail = $null
             $jobCounter = 0
+            $useSessions = -not $backupListing.Listed
             foreach ($job in $unstructuredBackups) {
                 $jobCounter++
                 Write-LogFile "Processing NAS job $jobCounter/$(@($unstructuredBackups).Count): $($job.Name)"
 
-                $onDiskGB        = 0
-                $sourceGB        = 0
-                $sizesUnresolved = $false
+                $onDiskGB   = 0
+                $sourceGB   = 0
+                # Backups made by a backup job outrank backup copies of the same share.
+                $isFromJob  = @(@($nasBackup) | Where-Object {
+                        $_.Name -eq $job.Name -or ($job.JobId -and [string]$_.Id -eq [string]$job.JobId)
+                    }).Count -gt 0
 
                 try {
                     $points = Get-VBRUnstructuredBackupRestorePoint -Backup $job
 
-                    # Keep first-seen per ServerName - API returns newest-first, so first = latest.
-                    $shareLatest = @{}
-                    foreach ($point in @($points)) {
-                        if (-not $shareLatest.ContainsKey($point.ServerName)) {
-                            $shareLatest[$point.ServerName] = $point
+                    # The order of the points is not documented (13.x returns the oldest first).
+                    $shares = [ordered]@{}
+                    foreach ($point in (@($points) | Where-Object { $null -ne $_ } | Sort-Object -Property CreationTime -Descending)) {
+                        $shareKey = [string]$point.ServerId
+                        if (-not $shareKey) { $shareKey = [string]$point.ServerName }
+                        if (-not $shares.Contains($shareKey)) {
+                            $shares[$shareKey] = @{ Name = $point.ServerName; Newest = $point; Complete = $null }
+                        }
+                        $isComplete = $null -eq $point.PSObject.Properties['IsComplete'] -or $point.IsComplete
+                        if ($isComplete -and $null -eq $shares[$shareKey].Complete) {
+                            $shares[$shareKey].Complete = $point
                         }
                     }
-                    Write-LogFile "  $($shareLatest.Count) unique share(s)"
+                    Write-LogFile "  $($shares.Count) unique share(s)"
 
-                    foreach ($shareName in $shareLatest.Keys) {
+                    $sourceRead = 0
+                    $onDiskRead = 0
+                    foreach ($shareKey in @($shares.Keys)) {
+                        $share     = $shares[$shareKey]
+                        $shareName = $share.Name
+                        $errors    = [System.Collections.Generic.List[string]]::new()
+                        $stat      = [ordered]@{
+                            ServerId = $shareKey; ShareType = $null; Status = 'NoCompletedBackup'
+                            ProtectedSize = $null; FilesCount = $null; FoldersCount = $null; LastCompletedBackup = $null
+                            SizeIsMinimum = $false; Detail = $null; Path = $shareName
+                        }
+                        $shareSource = $null
+                        $shareOnDisk = $null
+
+                        if ($null -ne $share.Complete) {
+                            try {
+                                $info = Get-VhciNasPointInfo -PointId $share.Complete.Id
+                                if ($null -eq $info -or $null -eq $info.ProtectedSize) { throw 'Veeam returned no size for the restore point.' }
+                                $stat.ProtectedSize = [long]$info.ProtectedSize
+                                $stat.FilesCount    = [long]$info.TotalFilesCount
+                                $stat.FoldersCount  = [long]$info.TotalFoldersCount
+                                $stat.Status        = 'Complete'
+                                if ($null -ne $share.Complete.CreationTime) {
+                                    $stat.LastCompletedBackup = ([datetime]$share.Complete.CreationTime).ToString('s', [cultureinfo]::InvariantCulture)
+                                }
+                                $shareSource = [Math]::Round($info.ProtectedSize / 1GB, 2)
+                                $sourceGB += $shareSource
+                                $sourceRead++
+                            } catch {
+                                $stat.Status = 'Unreadable'
+                                $stat.Detail = $_.Exception.Message
+                                $useSessions = $true
+                                $errors.Add($_.Exception.Message)
+                            }
+                        }
+
+                        # Read on its own, so that losing one of the two sizes does not lose the other.
                         try {
-                            $point      = $shareLatest[$shareName]
-                            $backupInfo = [Veeam.Backup.Core.CNasBackup]::GetByNasPointId($point.Id)
-                            $pointInfo  = [Veeam.Backup.Core.CNasBackupPoint]::Get($point.Id)
-                            $shortTerm  = $backupInfo.GetNasBackupShortTerm()
-
-                            $shareOnDisk = [Math]::Round(($shortTerm.Info.DataSize + $shortTerm.Info.MetaSize) / 1GB, 2)
-                            $shareSource = [Math]::Round($pointInfo.Info.ProtectedSize / 1GB, 2)
-
+                            $diskPoint = $share.Newest
+                            if ($null -ne $share.Complete) { $diskPoint = $share.Complete }
+                            $diskBytes = Get-VhciNasPointOnDiskByte -PointId $diskPoint.Id
+                            if ($null -eq $diskBytes) { throw 'Veeam returned no on-disk size for the share.' }
+                            $shareOnDisk = [Math]::Round($diskBytes / 1GB, 2)
                             $onDiskGB += $shareOnDisk
-                            $sourceGB += $shareSource
-                            Write-LogFile "    Share '$shareName': SourceGB=$shareSource, OnDiskGB=$shareOnDisk"
+                            $onDiskRead++
                         } catch {
-                            $shareRepoId = Get-VhciMissingRepositoryId -Message $_.Exception.Message
+                            $errors.Add($_.Exception.Message)
+                        }
+
+                        foreach ($errorText in @($errors | Select-Object -Unique)) {
+                            $shareRepoId = Get-VhciMissingRepositoryId -Message $errorText
                             if ($shareRepoId) {
                                 Register-VhciBrokenRepositoryReference -ObjectType 'NAS share' -ObjectName "$($job.Name) / $shareName" -RepositoryId $shareRepoId -Collector 'NAS' `
                                     -Consequence 'Its size is left out of the job total; the other shares are included.'
                             } else {
-                                Write-LogFile "    Warning: size fetch failed for share '$shareName' in '$($job.Name)': $($_.Exception.Message)" -LogLevel "WARNING"
+                                Write-LogFile "    Warning: size fetch failed for share '$shareName' in '$($job.Name)': $errorText" -LogLevel "WARNING"
                             }
                         }
+                        Write-LogFile "    Share '$shareName': $($stat.Status), SourceGB=$shareSource, OnDiskGB=$shareOnDisk"
+
+                        $stat.ShareType = 'File share'
+                        if ($job.GetType().Name -eq 'VBRUnstructuredBackup') { $stat.ShareType = 'Object' }
+                        Add-VhciNasShareStat -ShareStats $shareStats -Row $stat -IsFromJob $isFromJob
                     }
 
+                    # The size is unknown, not zero, when shares exist and none could be read.
+                    if ($shares.Count -gt 0 -and $sourceRead -eq 0) { $sourceGB = $null }
+                    if ($shares.Count -gt 0 -and $onDiskRead -eq 0) { $onDiskGB = $null }
+                    if ($null -ne $sourceGB) { $sourceGB = [Math]::Round($sourceGB, 2) }
+                    if ($null -ne $onDiskGB) { $onDiskGB = [Math]::Round($onDiskGB, 2) }
                     Write-LogFile "  Total - OnDiskGB: $onDiskGB, SourceGB: $sourceGB"
                 } catch {
+                    # The size is unknown, not zero: leave it blank rather than report 0 GB.
+                    $onDiskGB = $null
+                    $sourceGB = $null
+                    $shareStatsPartial = $true
+                    $shareStatsDetail = $_.Exception.Message
+                    $useSessions = $true
                     $jobRepoId = Get-VhciMissingRepositoryId -Message $_.Exception.Message
                     if ($jobRepoId) {
-                        # The size is unknown, not zero: leave it blank rather than report 0 GB.
-                        $sizesUnresolved = $true
                         Register-VhciBrokenRepositoryReference -ObjectType 'NAS backup' -ObjectName $job.Name -RepositoryId $jobRepoId -Collector 'NAS' `
                             -Consequence 'Its restore points cannot be read, so its size is left blank; the job is still listed.'
                     } else {
@@ -139,14 +211,25 @@ function Get-VhciNasJob {
                 $nasJob = @($nasBackup) | Where-Object { $_.Name -eq $job.Name } | Select-Object -First 1
                 if ($null -ne $nasJob) {
                     $nasJob | Add-Member -MemberType NoteProperty -Name JobType  -Value "NAS Backup" -Force
-                    if ($sizesUnresolved) {
-                        $nasJob | Add-Member -MemberType NoteProperty -Name OnDiskGB -Value $null -Force
-                        $nasJob | Add-Member -MemberType NoteProperty -Name SourceGB -Value $null -Force
-                    } else {
-                        $nasJob | Add-Member -MemberType NoteProperty -Name OnDiskGB -Value $onDiskGB -Force
-                        $nasJob | Add-Member -MemberType NoteProperty -Name SourceGB -Value $sourceGB -Force
+                    $nasJob | Add-Member -MemberType NoteProperty -Name OnDiskGB -Value $onDiskGB -Force
+                    $nasJob | Add-Member -MemberType NoteProperty -Name SourceGB -Value $sourceGB -Force
+                }
+            }
+
+            try {
+                if ($useSessions) {
+                    Write-LogFile "Some NAS sizes could not be read from the restore points. Reading the last successful job sessions..."
+                    foreach ($nasJob in @($nasBackup)) {
+                        $jobSourceGB = Add-VhciNasSessionStat -Job $nasJob -ShareStats $shareStats
+                        if ($null -ne $jobSourceGB -and $null -eq $nasJob.SourceGB) {
+                            $nasJob | Add-Member -MemberType NoteProperty -Name SourceGB -Value $jobSourceGB -Force
+                        }
                     }
                 }
+                Export-VhciNasShareStat -ShareStats $shareStats -Partial $shareStatsPartial -Detail $shareStatsDetail
+            } catch {
+                # Supplementary: the job rows below matter more.
+                Write-LogFile "_NasShareStats.csv was not written: $($_.Exception.Message)" -LogLevel "WARNING"
             }
         }
 
@@ -222,6 +305,156 @@ function Get-VhciNasJob {
     Write-LogFile ($message + "DONE")
 }
 
+function Get-VhciNasPointInfo {
+    param([Parameter(Mandatory)] $PointId)
+    [Veeam.Backup.Core.CNasBackupPoint]::Get($PointId).Info
+}
+
+function Get-VhciNasPointOnDiskByte {
+    param([Parameter(Mandatory)] $PointId)
+    $shortTerm = [Veeam.Backup.Core.CNasBackup]::GetByNasPointId($PointId).GetNasBackupShortTerm()
+    $shortTerm.Info.DataSize + $shortTerm.Info.MetaSize
+}
+
+function Add-VhciNasShareStat {
+    <#
+    .Synopsis
+        Keeps the best row for a share: a completed backup of a backup job, then one of a backup
+        copy, then an unreadable one. Of two equals the newest wins; adding them would count files twice.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [System.Collections.IDictionary]$ShareStats,
+        [Parameter(Mandatory)] [System.Collections.IDictionary]$Row,
+        [Parameter(Mandatory)] [bool]$IsFromJob
+    )
+    $rank = @{ NoCompletedBackup = 0; Unreadable = 1; Complete = 2 }[$Row.Status]
+    if ($Row.Status -eq 'Complete' -and $IsFromJob) { $rank = 3 }
+    $known = $ShareStats[$Row.ServerId]
+    if ($null -eq $known -or $rank -gt $known.Rank -or
+        ($rank -eq $known.Rank -and [string]$Row.LastCompletedBackup -gt [string]$known.Row.LastCompletedBackup)) {
+        $ShareStats[$Row.ServerId] = @{ Rank = $rank; Row = $Row }
+    }
+}
+
+function Get-VhciNasPathKey {
+    param($Path)
+    ([string]$Path).Trim().TrimEnd('\', '/').ToLowerInvariant()
+}
+
+function Add-VhciNasSessionStat {
+    <#
+    .Synopsis
+        Fills the shares of one backup job that have no readable restore point from the job's newest
+        successful sessions. Uses documented cmdlets only, so it also works against a remote server.
+    .Outputs
+        The source size of the job in GB, or nothing when a share of it is still unknown.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] $Job,
+        [Parameter(Mandatory)] [System.Collections.IDictionary]$ShareStats
+    )
+
+    $found = [ordered]@{}
+    try {
+        $servers = @{}
+        try {
+            foreach ($server in @(Get-VBRUnstructuredServer -ErrorAction Stop)) {
+                foreach ($text in @($server.Path, $server.Name)) {
+                    if ($text) { $servers[(Get-VhciNasPathKey $text)] = [string]$server.Id }
+                }
+            }
+        } catch {
+            Write-LogFile "  The file servers could not be listed: $($_.Exception.Message)" -LogLevel "WARNING"
+        }
+        foreach ($entry in $ShareStats.Values) {
+            if ($entry.Row.Path) { $servers[(Get-VhciNasPathKey $entry.Row.Path)] = [string]$entry.Row.ServerId }
+        }
+
+        $pattern  = [System.Management.Automation.WildcardPattern]::Escape([string]$Job.Name) + '*'
+        $sessions = @(Get-VBRUnstructuredBackupSession -Name $pattern -ErrorAction Stop | Where-Object {
+                $null -ne $_ -and [string]$_.JobId -eq [string]$Job.Id -and [string]$_.Result -in @('Success', 'Warning')
+            } | Sort-Object -Property CreationTime -Descending | Select-Object -First 5)
+
+        foreach ($session in $sessions) {
+            foreach ($task in @(Get-VBRUnstructuredBackupTaskSession -Session $session -ErrorAction Stop)) {
+                if ($null -eq $task -or [string]$task.Result -notin @('Success', 'Warning')) { continue }
+                $pathKey = Get-VhciNasPathKey $task.Name
+                if ($found.Contains($pathKey) -or $null -eq $task.Progress -or $null -eq $task.Progress.ProcessedSize) { continue }
+                $serverId = $servers[$pathKey]
+                if (-not $serverId) { $serverId = [string]$task.Name }
+                $shareType = 'File share'
+                if ($Job.GetType().Name -eq 'VBRObjectStorageBackupJob') { $shareType = 'Object' }
+                $found[$pathKey] = [ordered]@{
+                    ServerId = $serverId; ShareType = $shareType; Status = 'Complete'
+                    ProtectedSize = [long]$task.Progress.ProcessedSize
+                    FilesCount = $task.Progress.TotalFiles; FoldersCount = $task.Progress.TotalFolders
+                    LastCompletedBackup = ([datetime]$session.CreationTime).ToString('s', [cultureinfo]::InvariantCulture)
+                    SizeIsMinimum = [long]$task.Progress.ProcessedFilesCount -lt [long]$task.Progress.TotalFiles
+                    Detail = 'Read from the job session'; Path = [string]$task.Name
+                }
+            }
+        }
+    } catch {
+        Write-LogFile "  Warning: the sessions of NAS job '$($Job.Name)' could not be read: $($_.Exception.Message)" -LogLevel "WARNING"
+        return
+    }
+
+    Write-LogFile "  NAS job '$($Job.Name)': $($found.Count) share size(s) read from its last successful session(s)"
+    if ($found.Count -eq 0) { return }
+    $total = 0
+    foreach ($row in $found.Values) {
+        $total += $row.ProtectedSize
+        # A size read from the restore point stays: it covers every file.
+        $known = $ShareStats[$row.ServerId]
+        if ($null -eq $known -or $known.Row.Status -ne 'Complete') {
+            Add-VhciNasShareStat -ShareStats $ShareStats -Row $row -IsFromJob $true
+        }
+    }
+    [Math]::Round($total / 1GB, 2)
+}
+
+function Export-VhciNasShareStat {
+    <#
+    .Synopsis
+        Writes _NasShareStats.csv, with the type each file server reports for the share.
+        A trailing Unreadable row without a ServerId says that some shares are missing.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory)] [System.Collections.IDictionary]$ShareStats,
+        [Parameter(Mandatory)] [bool]$Partial,
+        [Parameter(Mandatory = $false)] [string]$Detail = ''
+    )
+
+    $rows = [System.Collections.Generic.List[object]]::new()
+    if ($ShareStats.Count -gt 0) {
+        $types = @{}
+        try {
+            foreach ($server in @(Get-VBRUnstructuredServer -ErrorAction Stop)) {
+                if ($null -ne $server -and $null -ne $server.Type) { $types[[string]$server.Id] = [string]$server.Type }
+            }
+        } catch {
+            Write-LogFile "  The file share types could not be read, so shares are listed without one: $($_.Exception.Message)" -LogLevel "WARNING"
+        }
+        foreach ($entry in $ShareStats.Values) {
+            $type = $types[[string]$entry.Row.ServerId]
+            if ($type) { $entry.Row.ShareType = $type }
+            $entry.Row.Remove('Path')
+            $rows.Add([PSCustomObject]$entry.Row)
+        }
+    }
+    if ($Partial) {
+        $rows.Add([PSCustomObject][ordered]@{
+                ServerId = $null; ShareType = $null; Status = 'Unreadable'
+                ProtectedSize = $null; FilesCount = $null; FoldersCount = $null; LastCompletedBackup = $null
+                SizeIsMinimum = $false; Detail = $Detail
+            })
+    }
+    $rows | Export-VhciCsv -FileName '_NasShareStats.csv'
+}
+
 function Invoke-VhciNasListing {
     <#
     .Synopsis
@@ -230,7 +463,7 @@ function Invoke-VhciNasListing {
         the report, never an ERROR, so the other NAS listings still run. When Veeam reports an
         error for some objects but returns the others, the returned objects are kept.
     .Outputs
-        [PSCustomObject] Listed (false when nothing could be listed) and Items.
+        [PSCustomObject] Listed (false when nothing could be listed), Partial (some were lost) and Items.
     #>
     [CmdletBinding()]
     param(
@@ -241,6 +474,8 @@ function Invoke-VhciNasListing {
     )
 
     $errors = [System.Collections.Generic.List[object]]::new()
+    $brokenBefore = 0
+    if ($null -ne $script:BrokenRepositoryReferences) { $brokenBefore = $script:BrokenRepositoryReferences.Count }
     $items  = @()
     $failure = $null
     try {
@@ -256,7 +491,7 @@ function Invoke-VhciNasListing {
     if ($null -ne $failure) {
         Write-LogFile "$Cmdlet failed: $failure $WhenFailed" -LogLevel "WARNING"
         Add-VhciModuleError -CollectorName 'Jobs' -ErrorMessage "$Cmdlet failed: $failure"
-        return [PSCustomObject]@{ Listed = $false; Items = @() }
+        return [PSCustomObject]@{ Listed = $false; Partial = $true; Items = @() }
     }
 
     if ($errors.Count -gt 0) {
@@ -265,7 +500,10 @@ function Invoke-VhciNasListing {
         Add-VhciModuleError -CollectorName 'Jobs' -ErrorMessage "$Cmdlet reported: $reported"
     }
 
-    return [PSCustomObject]@{ Listed = $true; Items = $items }
+    # An object whose repository is gone is recorded there, not in $errors.
+    $brokenAfter = 0
+    if ($null -ne $script:BrokenRepositoryReferences) { $brokenAfter = $script:BrokenRepositoryReferences.Count }
+    return [PSCustomObject]@{ Listed = $true; Partial = ($errors.Count -gt 0 -or $brokenAfter -gt $brokenBefore); Items = $items }
 }
 
 function ConvertTo-VhciJobIdKey {

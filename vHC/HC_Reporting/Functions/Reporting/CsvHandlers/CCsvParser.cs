@@ -64,6 +64,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
         public readonly string nasFileData = "NasFileData";
         public readonly string nasShareSize = "NasSharesize";
         public readonly string nasObjectSize = "NasObjectSourceStorageSize";
+        public readonly string nasShareStats = "NasShareStats";
         public readonly string compliance = "SecurityCompliance";
         public readonly string complianceCatalog = "_SecurityComplianceCatalog";
         public readonly string complianceMeta = "SecurityComplianceMeta";
@@ -916,6 +917,12 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
 
 
             return Enumerable.Empty<CEntraTenantJobs>();
+        }
+
+        public IEnumerable<CNasShareStats> GetNasShareStats()
+        {
+            var res = this.VbrFileReader(this.nasShareStats);
+            return res != null ? ReadAll<CNasShareStats>(res) : Enumerable.Empty<CNasShareStats>();
         }
 
         public IEnumerable<CObjectShareVmcInfo> GetDynamicNasObjectSize()

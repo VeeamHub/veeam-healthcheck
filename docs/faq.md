@@ -177,7 +177,7 @@ VeeamHealthCheck.exe /run /host=<server> /vbr
 - Remote runs need credentials, so you are prompted for them. Use an account without MFA (see [MFA](#why-does-health-check-fail-with-an-mfa-enabled-account)). For unattended runs see [Remote Execution](getting-started.md#remote-execution).
 - The Console on this machine must match the server's build ([PowerShell module mismatch](#powershell-module-requires-update-to-match-server-version)) and the PowerShell rules above apply ([PowerShell version](#which-powershell-version-do-i-need)).
 - `/host=` with the name of the machine you are on runs locally with Windows authentication.
-- Remote runs skip the steps that read the backup server's own disk: NAS info collection, the VMC log reader, registry and database queries. The Registry Keys table says `Registry key collection not supported in remote execution mode`.
+- Remote runs skip the steps that read the backup server's own disk: NAS info collection (file shares that have a backup are still listed, from their backups), the VMC log reader, registry and database queries. The Registry Keys table says `Registry key collection not supported in remote execution mode`.
 
 **Known issue**
 

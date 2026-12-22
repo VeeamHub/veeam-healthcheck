@@ -227,6 +227,17 @@
         "CreationTime": "run 38984338014 live output lacks it; no C# reader consumes it"
       }
     },
+    "NasShareStats": {
+      "required": [
+        "ServerId",
+        "ShareType",
+        "Status",
+        "ProtectedSize",
+        "FilesCount",
+        "FoldersCount"
+      ],
+      "reader": "CNasShareStats (by name) via GetNasShareStats() (NasSourceInfo.cs); written by Get-VhciNasJob.ps1 when a NAS or object storage backup exists"
+    },
     "nasBCJ": {
       "required": [],
       "reader": "CJobSummaryTable.cs:28 only counts rows.",
@@ -289,17 +300,17 @@
     "NasFileData": {
       "required": [],
       "reader": "no reader: the CsvHelper reader is commented out (CCsvParser.cs:835)",
-      "note": "golden NasInfo columns are invented; the real header comes from VMC.log key names (Get-NasInfo.ps1 ConvertTo-LogProperties)"
+      "note": "golden columns are invented: no lab VMC.log has a NasBackupSourceShareStats line, so the real header is unknown"
     },
     "NasObjectSourceStorageSize": {
       "required": [],
       "reader": "CObjectShareVmcInfo (by name) via GetDynamicNasObjectSize(); no live lab has object NAS data, so the names are unverified and not enforced",
-      "note": "golden NasInfo columns are invented; the real header comes from VMC.log key names (Get-NasInfo.ps1 ConvertTo-LogProperties)"
+      "note": "golden columns are the VMC.log key names Get-NasInfo.ps1 writes; the values are invented"
     },
     "NasSharesize": {
       "required": [],
       "reader": "CNasVmcInfo via GetDynamicNasShareSize() (NasSourceInfo.cs:30); no live lab has NAS share data, so the names are unverified and not enforced",
-      "note": "golden NasInfo columns are invented; the real header comes from VMC.log key names (Get-NasInfo.ps1 ConvertTo-LogProperties)"
+      "note": "golden columns are the VMC.log key names Get-NasInfo.ps1 writes; the values are invented"
     },
     "malware_exclusions": {
       "required": [

@@ -23,6 +23,14 @@ BeforeAll {
     if (-not (Get-Command Get-VBRUnstructuredBackupRestorePoint -ErrorAction SilentlyContinue | Where-Object { $_.CommandType -eq 'Cmdlet' })) {
         function global:Get-VBRUnstructuredBackupRestorePoint { [CmdletBinding()] param($Backup) }
     }
+    if (-not (Get-Command Get-VBRUnstructuredServer -ErrorAction SilentlyContinue | Where-Object { $_.CommandType -eq 'Cmdlet' })) {
+        function global:Get-VBRUnstructuredServer { [CmdletBinding()] param() }
+    }
+    foreach ($stub in @('Get-VBRUnstructuredBackupSession', 'Get-VBRUnstructuredBackupTaskSession')) {
+        if (-not (Get-Command $stub -ErrorAction SilentlyContinue | Where-Object { $_.CommandType -eq 'Cmdlet' })) {
+            Set-Item -Path "function:global:$stub" -Value { [CmdletBinding()] param([string[]]$Name, $Session) }
+        }
+    }
     if (-not (Get-Command Export-VhciCsv -ErrorAction SilentlyContinue | Where-Object { $_.CommandType -eq 'Cmdlet' })) {
         function global:Export-VhciCsv { param([Parameter(ValueFromPipeline = $true)]$InputObject, [string]$FileName) process {} }
     }
@@ -209,10 +217,9 @@ Describe 'Get-VhciNasJob: a NAS job references a repository that no longer exist
         $Rows[1].OnDiskGB | Should -Be 0
     }
 
-    It 'leaves a share out of the job total, as a broken repository reference, when its repository is gone' -Skip:($null -ne ('Veeam.Backup.Core.CNasBackupPoint' -as [type])) {
-        if (-not ('Veeam.Backup.Core.CNasBackup' -as [type])) {
-            Add-Type -TypeDefinition 'namespace Veeam.Backup.Core { public static class CNasBackup { public static object GetByNasPointId(System.Guid id) { throw new System.InvalidOperationException("Unable to find repository id 280cd331-b099-4617-b59b-7488ad8d6046"); } } }'
-        }
+    It 'leaves the size of a share blank, as a broken repository reference, when its repository is gone' {
+        Mock Get-VhciNasPointInfo -MockWith { throw $script:MissingRepoMessage }
+        Mock Get-VhciNasPointOnDiskByte -MockWith { throw $script:MissingRepoMessage }
         Mock Get-VBRUnstructuredBackupJob -MockWith { @($script:JobA) }
         Mock Get-VBRUnstructuredBackup -MockWith { @($script:JobA) }
         Mock Get-VBRUnstructuredBackupRestorePoint -MockWith { @([PSCustomObject]@{ ServerName = '\\nas01\share'; Id = [guid]::NewGuid() }) }
@@ -222,7 +229,7 @@ Describe 'Get-VhciNasJob: a NAS job references a repository that no longer exist
         $Entry = @($script:BrokenRepositoryReferences | Where-Object { $_.ObjectType -eq 'NAS share' })
         $Entry | Should -HaveCount 1
         $Entry[0].ObjectName | Should -Be 'NasA / \\nas01\share'
-        @($script:Exported['_nasBackup.csv'])[0].OnDiskGB | Should -Be 0
+        @($script:Exported['_nasBackup.csv'])[0].OnDiskGB | Should -BeNullOrEmpty
         Should -Invoke Write-LogFile -Times 0 -ParameterFilter { $LogLevel -eq 'ERROR' }
     }
 
@@ -644,5 +651,270 @@ Describe 'Export-VhcBrokenRepositoryReferences' {
         Export-VhcBrokenRepositoryReferences
 
         $script:Exported.ContainsKey('_BrokenRepositoryReferences.csv') | Should -BeFalse
+    }
+}
+
+Describe 'Get-VhciNasJob: share sizes come from the last completed backup (#112)' {
+
+    BeforeEach {
+        $script:Exported = @{}
+        $script:ModuleErrors = [System.Collections.Generic.List[PSCustomObject]]::new()
+        $script:BrokenRepositoryReferences = [System.Collections.Generic.List[PSCustomObject]]::new()
+        $script:Stats = @{}
+
+        function script:New-NasPoint {
+            param([string]$ServerId, [int]$Day, [bool]$Complete = $true, [long]$Size = 0, [int]$Files = 0, [int]$Folders = 0, [string]$ServerName = "\\nas01\$ServerId")
+            $id = [guid]::NewGuid()
+            $script:Stats["$id"] = [PSCustomObject]@{ ProtectedSize = $Size; TotalFilesCount = $Files; TotalFoldersCount = $Folders }
+            [PSCustomObject]@{ Id = $id; ServerId = $ServerId; ServerName = $ServerName; CreationTime = [datetime]::new(2026, 1, $Day); IsComplete = $Complete }
+        }
+        function script:New-NasBackup {
+            param($Job, [string]$Name)
+            if ($Job) { return [PSCustomObject]@{ Id = [guid]::NewGuid(); Name = $Job.Name; JobId = $Job.Id } }
+            [PSCustomObject]@{ Id = [guid]::NewGuid(); Name = $Name; JobId = [guid]::NewGuid() }
+        }
+
+        # SMB is 0 in Veeam's enum, so a truth test on the type loses it.
+        if (-not ('VhcTestNasServerType' -as [type])) { Add-Type -TypeDefinition 'public enum VhcTestNasServerType { SMB = 0, NFS = 1 }' }
+        $script:JobA = script:New-NasJob -Name 'NasA'
+        $script:Points = @{}
+        Mock Get-Command -ParameterFilter { $Name -eq 'Get-VBRNASBackupCopyJob' } -MockWith { [PSCustomObject]@{ Name = 'Get-VBRNASBackupCopyJob' } }
+        Mock Get-Command -ParameterFilter { $Name -eq 'Get-VBRUnstructuredBackupCopyJob' } -MockWith { }
+        Mock Write-LogFile -MockWith { }
+        Mock Export-VhciCsv -MockWith {
+            if (-not $script:Exported.ContainsKey($FileName)) { $script:Exported[$FileName] = @() }
+            if ($null -ne $InputObject) { $script:Exported[$FileName] += @($InputObject) }
+        }
+        Mock Get-VBRNASBackupCopyJob -MockWith { @() }
+        Mock Get-VBRUnstructuredBackupJob -MockWith { @($script:JobA) }
+        Mock Get-VBRUnstructuredBackup -MockWith { @($script:Backups) }
+        Mock Get-VBRUnstructuredBackupRestorePoint -MockWith { @($script:Points["$($Backup.Id)"]) }
+        Mock Get-VBRUnstructuredServer -MockWith { @([PSCustomObject]@{ Id = 'share-1'; Type = [VhcTestNasServerType]::SMB }) }
+        Mock Get-VhciNasPointInfo -MockWith { $script:Stats["$PointId"] }
+        Mock Get-VhciNasPointOnDiskByte -MockWith { 3GB }
+        $script:Sessions = @()
+        Mock Get-VBRUnstructuredBackupSession -MockWith { @($script:Sessions) }
+        Mock Get-VBRUnstructuredBackupTaskSession -MockWith { @($Session.Tasks) }
+
+        function script:New-NasSession {
+            param($Job, [int]$Day, [string]$Result = 'Success', [long]$Size = 0, [int]$Files = 0, [int]$Processed = $Files, [int]$Folders = 0, [string]$Share = '\\nas01\share-1')
+            $progress = [PSCustomObject]@{ ProcessedSize = $Size; TotalFiles = $Files; ProcessedFilesCount = $Processed; TotalFolders = $Folders }
+            [PSCustomObject]@{
+                JobId = $Job.Id; CreationTime = [datetime]::new(2026, 1, $Day); Result = $Result
+                Tasks = @([PSCustomObject]@{ Name = $Share; Result = $Result; CreationTime = [datetime]::new(2026, 1, $Day); Progress = $progress })
+            }
+        }
+    }
+
+    It 'reads the newest complete restore point, not the oldest and not a newer incomplete one' {
+        $b = script:New-NasBackup -Job $script:JobA
+        $script:Backups = @($b)
+        # Veeam returns the oldest restore point first.
+        $script:Points["$($b.Id)"] = @(
+            script:New-NasPoint 'share-1' 1 $true 100GB 10 1
+            script:New-NasPoint 'share-1' 5 $true 200GB 20 2
+            script:New-NasPoint 'share-1' 6 $false 0 0 0
+        )
+
+        Get-VhciNasJob
+
+        @($script:Exported['_nasBackup.csv'])[0].SourceGB | Should -Be 200
+        @($script:Exported['_nasBackup.csv'])[0].OnDiskGB | Should -Be 3
+        $Row = @($script:Exported['_NasShareStats.csv'])
+        $Row | Should -HaveCount 1
+        $Row[0].ServerId            | Should -Be 'share-1'
+        $Row[0].ShareType           | Should -Be 'SMB'
+        $Row[0].Status              | Should -Be 'Complete'
+        $Row[0].ProtectedSize       | Should -Be 200GB
+        $Row[0].FilesCount          | Should -Be 20
+        $Row[0].FoldersCount        | Should -Be 2
+        $Row[0].LastCompletedBackup | Should -Be '2026-01-05T00:00:00'
+    }
+
+    It 'counts a share once when a backup copy holds it too, using the backup job numbers' {
+        $copy = script:New-NasBackup -Name 'Copy'
+        $b = script:New-NasBackup -Job $script:JobA
+        $script:Backups = @($copy, $b)
+        $script:Points["$($copy.Id)"] = @(script:New-NasPoint 'share-1' 7 $true 900GB 90 0)
+        $script:Points["$($b.Id)"]    = @(script:New-NasPoint 'share-1' 5 $true 200GB 20 2)
+
+        Get-VhciNasJob
+
+        $Row = @($script:Exported['_NasShareStats.csv'])
+        $Row | Should -HaveCount 1
+        $Row[0].ProtectedSize | Should -Be 200GB
+        $Row[0].FilesCount    | Should -Be 20
+    }
+
+    It 'says a share has no completed backup instead of reporting 0' {
+        $b = script:New-NasBackup -Job $script:JobA
+        $script:Backups = @($b)
+        $script:Points["$($b.Id)"] = @(script:New-NasPoint 'share-1' 6 $false 0 0 0)
+
+        Get-VhciNasJob
+
+        $Row = @($script:Exported['_NasShareStats.csv'])
+        $Row[0].Status        | Should -Be 'NoCompletedBackup'
+        $Row[0].ProtectedSize | Should -BeNullOrEmpty
+        @($script:Exported['_nasBackup.csv'])[0].SourceGB | Should -BeNullOrEmpty
+    }
+
+    It 'keeps the source size when only the on-disk size cannot be read, and the reverse' {
+        $b = script:New-NasBackup -Job $script:JobA
+        $script:Backups = @($b)
+        $script:Points["$($b.Id)"] = @(script:New-NasPoint 'share-1' 5 $true 200GB 20 2)
+        Mock Get-VhciNasPointOnDiskByte -MockWith { throw 'Unable to get path commander.' }
+
+        { Get-VhciNasJob } | Should -Not -Throw
+
+        @($script:Exported['_nasBackup.csv'])[0].SourceGB | Should -Be 200
+        @($script:Exported['_nasBackup.csv'])[0].OnDiskGB | Should -BeNullOrEmpty
+        @($script:Exported['_NasShareStats.csv'])[0].Status | Should -Be 'Complete'
+
+        $script:Exported = @{}
+        Mock Get-VhciNasPointOnDiskByte -MockWith { 3GB }
+        Mock Get-VhciNasPointInfo -MockWith { throw 'Unable to get path commander.' }
+        Get-VhciNasJob
+
+        @($script:Exported['_nasBackup.csv'])[0].SourceGB | Should -BeNullOrEmpty
+        @($script:Exported['_nasBackup.csv'])[0].OnDiskGB | Should -Be 3
+        @($script:Exported['_NasShareStats.csv'])[0].Status | Should -Be 'Unreadable'
+        Should -Invoke Write-LogFile -Times 0 -ParameterFilter { $LogLevel -eq 'ERROR' }
+    }
+
+    It 'marks the share list incomplete when the restore points of one backup cannot be read' {
+        $b = script:New-NasBackup -Job $script:JobA
+        $script:Backups = @($b)
+        Mock Get-VBRUnstructuredBackupRestorePoint -MockWith { throw 'Unable to get path commander.' }
+
+        { Get-VhciNasJob } | Should -Not -Throw
+
+        $Row = @($script:Exported['_NasShareStats.csv'])
+        $Row | Should -HaveCount 1
+        $Row[0].ServerId | Should -BeNullOrEmpty
+        $Row[0].Status   | Should -Be 'Unreadable'
+        @($script:Exported['_nasBackup.csv'])[0].SourceGB | Should -BeNullOrEmpty
+    }
+
+    It 'still writes the sizes when the file servers cannot be listed' {
+        $b = script:New-NasBackup -Job $script:JobA
+        $script:Backups = @($b)
+        $script:Points["$($b.Id)"] = @(script:New-NasPoint 'share-1' 5 $true 200GB 20 2)
+        Mock Get-VBRUnstructuredServer -MockWith { throw 'Unable to get path commander.' }
+
+        { Get-VhciNasJob } | Should -Not -Throw
+
+        @($script:Exported['_NasShareStats.csv'])[0].ProtectedSize | Should -Be 200GB
+        @($script:Exported['_NasShareStats.csv'])[0].ShareType     | Should -Be 'File share'
+    }
+
+    It 'uses the last successful job session when the restore point details cannot be read, as on an appliance' {
+        $b = script:New-NasBackup -Job $script:JobA
+        $script:Backups = @($b)
+        $script:Points["$($b.Id)"] = @(script:New-NasPoint 'share-1' 5 $true)
+        Mock Get-VhciNasPointInfo -MockWith { throw 'Unable to get path commander.' }
+        $other = script:New-NasJob -Name 'NasA-other'
+        $script:Sessions = @(
+            script:New-NasSession $script:JobA 3 'Success' 100GB 10
+            script:New-NasSession $script:JobA 5 'Success' 200GB 20 20 2
+            script:New-NasSession $script:JobA 6 'Failed'
+            script:New-NasSession $other 7 'Success' 900GB 90
+        )
+
+        Get-VhciNasJob
+
+        $Row = @($script:Exported['_NasShareStats.csv'])
+        $Row | Should -HaveCount 1
+        $Row[0].ServerId            | Should -Be 'share-1'
+        $Row[0].Status              | Should -Be 'Complete'
+        $Row[0].ProtectedSize       | Should -Be 200GB
+        $Row[0].FilesCount          | Should -Be 20
+        $Row[0].FoldersCount        | Should -Be 2
+        $Row[0].SizeIsMinimum       | Should -BeFalse
+        $Row[0].LastCompletedBackup | Should -Be '2026-01-05T00:00:00'
+        @($script:Exported['_nasBackup.csv'])[0].SourceGB | Should -Be 200
+    }
+
+    It 'lists the shares from the job sessions when <Cmdlet> fails, by the ID of the file server' -ForEach @(
+        @{ Cmdlet = 'Get-VBRUnstructuredBackup' }
+        @{ Cmdlet = 'Get-VBRUnstructuredBackupRestorePoint' }
+    ) {
+        $script:Backups = @(script:New-NasBackup -Job $script:JobA)
+        Mock $Cmdlet -MockWith { throw 'Unable to get path commander.' }
+        Mock Get-VBRUnstructuredServer -MockWith { @([PSCustomObject]@{ Id = 'share-1'; Type = 'SMB'; Path = '\\NAS01\share-1' }) }
+        $script:Sessions = @(
+            script:New-NasSession $script:JobA 5 'Warning' 200GB 20 18 2
+        )
+
+        { Get-VhciNasJob } | Should -Not -Throw
+
+        $Row = @($script:Exported['_NasShareStats.csv'])
+        $Row[0].ServerId      | Should -Be 'share-1'
+        $Row[0].ShareType     | Should -Be 'SMB'
+        $Row[0].Status        | Should -Be 'Complete'
+        # 2 of the 20 files were not read, so the size is a lower bound.
+        $Row[0].SizeIsMinimum | Should -BeTrue
+        @($script:Exported['_nasBackup.csv'])[0].SourceGB | Should -Be 200
+    }
+
+    It 'does not ask for sessions when every restore point could be read' {
+        $b = script:New-NasBackup -Job $script:JobA
+        $script:Backups = @($b)
+        $script:Points["$($b.Id)"] = @(script:New-NasPoint 'share-1' 5 $true 200GB 20 2)
+        Get-VhciNasJob
+        Should -Invoke Get-VBRUnstructuredBackupSession -Times 0 -Exactly
+    }
+
+    It 'reports the newest completed backup when two backups hold the share' {
+        $jobB = script:New-NasJob -Name 'NasB'
+        Mock Get-VBRUnstructuredBackupJob -MockWith { @($script:JobA, $jobB) }
+        $a = script:New-NasBackup -Job $script:JobA
+        $b = script:New-NasBackup -Job $jobB
+        $script:Backups = @($a, $b)
+        $script:Points["$($a.Id)"] = @(script:New-NasPoint 'share-1' 2 $true 100GB 10 1)
+        $script:Points["$($b.Id)"] = @(script:New-NasPoint 'share-1' 1 $true 200GB 20 2)
+
+        Get-VhciNasJob
+
+        @($script:Exported['_NasShareStats.csv'])[0].ProtectedSize | Should -Be 100GB
+    }
+
+    It 'treats details without a size as unreadable, not as 0' {
+        $b = script:New-NasBackup -Job $script:JobA
+        $script:Backups = @($b)
+        $script:Points["$($b.Id)"] = @(script:New-NasPoint 'share-1' 5 $true)
+        Mock Get-VhciNasPointInfo -MockWith { [PSCustomObject]@{ ProtectedSize = $null; TotalFilesCount = $null; TotalFoldersCount = $null } }
+        Mock Get-VhciNasPointOnDiskByte -MockWith { }
+
+        Get-VhciNasJob
+
+        @($script:Exported['_NasShareStats.csv'])[0].Status | Should -Be 'Unreadable'
+        @($script:Exported['_nasBackup.csv'])[0].SourceGB | Should -BeNullOrEmpty
+        @($script:Exported['_nasBackup.csv'])[0].OnDiskGB | Should -BeNullOrEmpty
+    }
+
+    It 'marks the share list incomplete when a backup is skipped because its repository is gone' {
+        $b = script:New-NasBackup -Job $script:JobA
+        $script:Points["$($b.Id)"] = @(script:New-NasPoint 'share-1' 5 $true 200GB 20 2)
+        $script:Backups = @($b)
+        Mock Get-VBRUnstructuredBackup -MockWith {
+            $script:Backups
+            Write-Error -Message 'Unable to find repository id 280cd331-b099-4617-b59b-7488ad8d6046' -ErrorAction Continue
+        }
+
+        Get-VhciNasJob
+
+        @($script:Exported['_NasShareStats.csv'] | Where-Object { -not $_.ServerId }) | Should -HaveCount 1
+    }
+
+    It 'still writes _nasBackup.csv when _NasShareStats.csv cannot be written' {
+        $b = script:New-NasBackup -Job $script:JobA
+        $script:Backups = @($b)
+        $script:Points["$($b.Id)"] = @(script:New-NasPoint 'share-1' 5 $true 200GB 20 2)
+        Mock Export-VhciCsv -ParameterFilter { $FileName -eq '_NasShareStats.csv' } -MockWith { throw 'locked' }
+
+        { Get-VhciNasJob } | Should -Not -Throw
+
+        @($script:Exported['_nasBackup.csv'])[0].SourceGB | Should -Be 200
     }
 }

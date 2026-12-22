@@ -1,4 +1,4 @@
-"TotalShareSize","UsedSize","FreeSize","SharePath","Protocol"
-"2199023255552","1649267441664","549755813888","\\FILESERVER01\SharedDocs","SMB"
-"4398046511104","2748779069440","1649267441664","\\NAS01\Archive","SMB"
-"1099511627776","824633720832","274877906944","\\NAS02\UserProfiles","SMB"
+"FileShareID","FileShareType","TotalShareSize","TotalFilesCount","TotalFoldersCount","AvgIncrementSize","AvgFilesCountPerInc","AvgFoldersCountPerInc","ParentServerID","BackupMode","FileProxy","ProxyIDs","CacheRepository","BackupIOControlLevel","ChildSharesCount"
+"11111111-aaaa-4000-8000-000000000001","SMB","2199023255552","125000","900","21474836480","5000","12","","Direct","Automatic","","22222222-bbbb-4000-8000-000000000001","Medium",""
+"11111111-aaaa-4000-8000-000000000002","NFS","549755813888","450000","3100","10737418240","2500","8","","StorageSnapshot","Automatic","","22222222-bbbb-4000-8000-000000000001","Low",""
+"11111111-aaaa-4000-8000-000000000003","SmbServerChildShare","0","0","0","0","0","0","11111111-aaaa-4000-8000-000000000009","Direct","Automatic","","22222222-bbbb-4000-8000-000000000001","Medium","1"

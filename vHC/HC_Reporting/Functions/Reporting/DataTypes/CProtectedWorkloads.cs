@@ -41,9 +41,11 @@ namespace VeeamHealthCheck.Functions.Reporting.DataTypes
 
         public string TotalShareSize { get; set; }
 
-        public double TotalFilesCount { get; set; }
+        /// <summary>Gets or sets the file count; null when it is not known.</summary>
+        public double? TotalFilesCount { get; set; }
 
-        public double TotalFoldersCount { get; set; }
+        /// <summary>Gets or sets the folder count; null when it is not known.</summary>
+        public double? TotalFoldersCount { get; set; }
     }
 
     public class PhysicalWorkloads
