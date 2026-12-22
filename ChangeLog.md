@@ -32,6 +32,12 @@ checksums, and scan results.
   location of its own shows its host's), and a Locations section under Infrastructure lists every location and what is assigned to
   it. Names are anonymized in scrubbed reports. Missing or unreadable location data leaves the column out and never
   stops the report. Read-only.
+- Protected Workloads opens with license use by workload: used instances per type and, for VMs, the platform that uses
+  them (VMware, Hyper-V, Azure and so on). ([#183](https://github.com/VeeamHub/veeam-healthcheck/issues/183))
+- Protected Workloads lists each protected and unprotected workload by name.
+  ([#216](https://github.com/VeeamHub/veeam-healthcheck/issues/216))
+- Workloads on platforms without a table of their own (cloud VMs, Nutanix AHV, Proxmox) are counted in Protected
+  Workloads.
 
 ### Changed
 
@@ -41,6 +47,9 @@ checksums, and scan results.
   organization and date from the page header.
 - The VBR User Roles table no longer shows a Description column. VBR does not expose a description for role
   assignments, so the column was always blank.
+- JSON export: file shares have their own section, `nasWorkloads`, with `FileShareType`, `TotalShareSize`,
+  `TotalFilesCount` and `TotalFoldersCount`. They were `NAS-` rows in `protectedWorkloads`, with the size under `Total`
+  and the file count under `Protected`.
 
 ### Removed
 
@@ -120,6 +129,27 @@ checksums, and scan results.
 - Job Info reads NAS on-disk and source sizes in the machine's own number format, so on a machine that uses a comma for decimals (for example German or French) `256,75` shows as 256.75 GB instead of 25675; a `_nasBackup.csv` with `.` decimals still reads correctly there.
 - Sizes and durations read correctly from CSVs collected on a machine that uses a decimal comma (for example German or French), including with `/import` on another machine. Job on-disk sizes, NAS sizes and totals, the security compliance scan duration and VB365 repository free-space highlights no longer come out many times too large or as 0, and Server Sizing warnings (cores, RAM, suggested tasks) are the same as for a decimal-point collection.
 - VB365: the license and certificate expiry dates are now collected as `yyyy-MM-dd`, so their highlight no longer depends on the date format of the machine that collected the data or built the report. A date that can't be read is shown without a highlight instead of as expired; CSVs from older builds still parse. ([#318](https://github.com/VeeamHub/veeam-healthcheck/issues/318))
+- The NAS table reads the VMC.log line prefix that VBR 12 and 13 write. Before, the share and object storage IDs were
+  lost, child shares were never matched to their file server, and the CSV columns came out in a random order.
+  ([#112](https://github.com/VeeamHub/veeam-healthcheck/issues/112))
+- Object storage sizes and object counts in the NAS table are matched by column name. Earlier releases read them by
+  position, so they could show the wrong numbers or drop the whole table.
+- NAS sizes under 1 MB are shown in KB correctly. They were bytes labelled as KB.
+- The NAS table no longer shows 0 for a share whose last backup was interrupted. VMC.log reports 0 in that case, and counts
+  a share again for each backup copy, so sizes and counts now come from each share's last completed backup. A share without
+  one says "No completed backup", "No backup found" or "Not reported".
+- File shares are listed with their sizes when the backup server is remote or a Linux appliance. VMC.log cannot be read
+  there, so only a job total was shown before.
+- The NAS job source size is read from the newest completed restore point. It was read from the oldest one.
+- The NAS job total shown when no share can be listed adds up source sizes. It was adding up on-disk sizes.
+- A platform whose inventory could not be read shows "Not collected" in Protected Workloads, not 0 workloads.
+- An agent backup that exposes only restore points no longer drops out of the protected count when another agent backup
+  exposes more.
+- A VM whose only backup is a backup copy counts as protected.
+- "Vi Protected as Physical" matches whole machine names. `XDC011` no longer counts as `DC01`.
+- Managed Servers no longer counts the VMs of `esx10` on `esx1`.
+- The Protected Workloads card counts a VMware VM and a Hyper-V VM with the same name as two, like the table.
+- Every Entra ID tenant and Entra job is listed. Two or more showed as `System.Object[]`.
 
 ### Security
 
