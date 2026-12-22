@@ -65,7 +65,8 @@ When a release is cut, a maintainer stamps the changelog on `dev`, as the last c
 
 1. Run `pwsh ./.github/scripts/Invoke-VhcChanges.ps1 -Stamp x.y.z`. It folds every fragment into `ChangeLog.md` and `ISA.md`, renames `[Unreleased]` to `[x.y.z] - YYYY-MM-DD` with a fresh empty `[Unreleased]` above it, and deletes the fragments (`-Preview` shows the result first). Use the three-part version that the **Computed version** check shows on the release PR. The fourth segment is the CI run number on `master`, so it is only known once the release exists and does not go in the heading. The tag, ZIP and GitHub Release still carry the full four-part version (`vx.y.z.N`).
 2. Re-check that version right before merging (`pwsh ./.github/scripts/Get-VhcVersion.ps1 -Revision 999 -Channel ga`). A later `feat:` or breaking commit, or a `Release-As:` footer, changes `x.y.z`.
-3. Leave the compare links for the new release out of that commit, because the tag does not exist yet. Once the release is published, add the `[x.y.z]` link and move the `[Unreleased]` link's base to the new tag in a small PR **into `dev`**. It ships with the next release.
+3. Title the release PR as a Conventional Commit that carries the bump (`feat: release x.y.z` for a minor release) and merge it with **Create a merge commit**, not squash. A squash leaves only the PR title to compute the version from, which is how 3.2.0 was first published as v3.1.1.351.
+4. Leave the compare links for the new release out of that commit, because the tag does not exist yet. Once the release is published, add the `[x.y.z]` link and move the `[Unreleased]` link's base to the new tag in a small PR **into `dev`**. It ships with the next release.
 
 Never commit to `master` after the release merge. Every push to `master` builds and publishes a new GA release, even for a changelog-only change. The docs site's Changelog page is copied from `ChangeLog.md` by CI, so never edit `docs/changelog.md`.
 
