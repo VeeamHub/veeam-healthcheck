@@ -107,6 +107,7 @@ Describe 'Get-VhcProtectedWorkloads' {
         Get-VhcProtectedWorkloads
         Names '_ViProtected.csv' | Should -Be @('b')
         StatusOf 'VMware' | Should -Be 'Partial'
+        StatusOf 'License' | Should -Be 'Partial'
         StatusOf 'Hyper-V' | Should -Be 'Collected'
     }
 
@@ -161,12 +162,13 @@ Describe 'Get-VhcProtectedWorkloads' {
         Mock Get-VBRBackup {
             New-Backup 'Backup Copy' 'EAHV' @((New-Point 'n1' $id))
             New-Backup 'Backup Copy' 'ECustomPlatform' @((New-Point 'az1' $azId), (New-Point 'lost'))
+            New-Backup 'Backup Copy' 'EMongoDb' @((New-Point 'm1'))
             New-Backup 'Nutanix AHV Backup' 'EAHV' @((New-Point 'n1' $id))
             New-Backup 'Azure IaaS Backup' 'ECustomPlatform' @((New-Point 'az1' $azId))
         }
         Get-VhcProtectedWorkloads
         @($script:Exports['_OtherProtected.csv'] | ForEach-Object { "$($_.Platform)/$($_.Name)" }) |
-            Should -Be @('Azure IaaS/az1', 'Nutanix AHV/n1', 'Unknown/lost')
+            Should -Be @('Azure IaaS/az1', 'MongoDb/m1', 'Nutanix AHV/n1', 'Unknown/lost')
     }
 
     It 'a platform that throws is Failed, and the others are still collected' {
@@ -193,6 +195,7 @@ Describe 'Get-VhcProtectedWorkloads' {
         Mock Find-VBRViEntity { Write-Warning 'Failed to retrieve object hierarchy'; New-Vm 'a' }
         Get-VhcProtectedWorkloads 3>$null
         StatusOf 'VMware' | Should -Be 'Partial'
+        StatusOf 'License' | Should -Be 'Collected'
         Should -Invoke Write-LogFile -Times 1 -Exactly -ParameterFilter { $Message -like '*VMware*Failed to retrieve object hierarchy*' -and $LogLevel -eq 'WARNING' }
         Names '_ViProtected.csv' | Should -Be @('a')
     }

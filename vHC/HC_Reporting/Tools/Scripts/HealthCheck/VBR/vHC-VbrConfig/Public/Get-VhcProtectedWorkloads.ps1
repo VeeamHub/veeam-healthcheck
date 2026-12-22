@@ -72,6 +72,7 @@ function Get-VhcProtectedWorkloads {
     $names        = @{}
     $platformById = @{}
     $backupsRead  = $true
+    $allPointsRead = $true
     try {
         $backups = @(Get-VBRBackup | Where-Object { $_ } |
             ForEach-Object { [pscustomobject]@{ Backup = $_; Platform = (Get-BackupPlatformName -Backup $_) } } |
@@ -81,6 +82,9 @@ function Get-VhcProtectedWorkloads {
         foreach ($entry in $ordered) {
             $backup   = $entry.Backup
             $platform = $entry.Platform
+            # Without a source backup, the platform value itself names it, unless many platforms share that value.
+            $value    = [string]$backup.BackupPlatform.Platform
+            $fallback = if ($value -and $value -notmatch '^E(CustomPlatform|Extension)') { $value -replace '^E', '' } else { 'Unknown' }
 
             $points = @()
             try { $points = @($backup.GetLastOibs($true)) }
@@ -89,6 +93,7 @@ function Get-VhcProtectedWorkloads {
             if ($points.Count -eq 0) {
                 try { $points = @(Get-VBRRestorePoint -Backup $backup | Where-Object { $_ -and $_.Name }) }
                 catch {
+                    $allPointsRead = $false
                     Write-LogFile "Restore points of a $platform backup could not be read: $($_.Exception.Message)" -LogLevel "WARNING"
                     $key = if ($status.Contains($platform)) { $platform } else { 'Other' }
                     $status[$key] = 'Partial'
@@ -98,7 +103,9 @@ function Get-VhcProtectedWorkloads {
             foreach ($point in $points) {
                 $id    = [string]$point.ObjectId
                 $owner = $platform
-                if ($platform -eq 'Unknown' -and $id -and $platformById.ContainsKey($id)) { $owner = $platformById[$id] }
+                if ($platform -eq 'Unknown') {
+                    $owner = if ($id -and $platformById.ContainsKey($id)) { $platformById[$id] } else { $fallback }
+                }
                 if (-not $names.ContainsKey($owner)) {
                     $names[$owner] = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
                 }
@@ -192,7 +199,7 @@ function Get-VhcProtectedWorkloads {
                     UsedInstances = [math]::Round([double]$used, 2).ToString([System.Globalization.CultureInfo]::InvariantCulture)
                 }
             })
-        if (@($status.Values) -contains 'Partial' -or -not $backupsRead) { $status['License'] = 'Partial' }
+        if (-not $backupsRead -or -not $allPointsRead) { $status['License'] = 'Partial' }
     }
     catch {
         $status['License'] = 'Failed'
