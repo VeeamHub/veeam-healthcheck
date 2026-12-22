@@ -180,6 +180,7 @@ Describe 'Get-VhcProtectedWorkloads' {
         Mock Find-VBRViEntity { Write-Warning 'Failed to retrieve object hierarchy'; New-Vm 'a' }
         Get-VhcProtectedWorkloads 3>$null
         StatusOf 'VMware' | Should -Be 'Partial'
+        Should -Invoke Write-LogFile -Times 1 -Exactly -ParameterFilter { $Message -like '*VMware*Failed to retrieve object hierarchy*' -and $LogLevel -eq 'WARNING' }
         Names '_ViProtected.csv' | Should -Be @('a')
     }
 

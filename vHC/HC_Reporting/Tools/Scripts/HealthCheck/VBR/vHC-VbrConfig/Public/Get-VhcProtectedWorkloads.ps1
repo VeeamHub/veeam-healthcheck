@@ -58,11 +58,13 @@ function Get-VhcProtectedWorkloads {
         return 'Unknown'
     }
 
-    # An inventory call that warned may have returned only part of the inventory. A notice that the
-    # cmdlet is obsolete says nothing about the data.
+    # Logs the warnings of an inventory call. True when there were any: the inventory may be only part of
+    # the real one. A notice that the cmdlet is obsolete says nothing about the data.
     function Test-IncompleteWarning {
-        param($Warnings)
-        return @($Warnings | Where-Object { $_ -and "$_" -notmatch 'obsolete|deprecated' }).Count -gt 0
+        param($Warnings, [string]$Platform)
+        $relevant = @($Warnings | Where-Object { $_ -and "$_" -notmatch 'obsolete|deprecated' })
+        foreach ($w in $relevant) { Write-LogFile "Warning while listing $Platform workloads: $w" -LogLevel "WARNING" }
+        return $relevant.Count -gt 0
     }
 
     # Platform -> names, and restore point ObjectId -> platform.
@@ -118,7 +120,7 @@ function Get-VhcProtectedWorkloads {
                 Where-Object { "$($_.Type)" -eq 'Vm' } |
                 Group-Object { [string]$_.Name } |
                 ForEach-Object { $_.Group[0] })
-            if (Test-IncompleteWarning $warned) { $status['VMware'] = 'Partial' }
+            if (Test-IncompleteWarning $warned 'VMware') { $status['VMware'] = 'Partial' }
             $viProtected   = @($inventory | Where-Object { $names['VMware'].Contains([string]$_.Name) })
             $viUnprotected = @($inventory | Where-Object { -not $names['VMware'].Contains([string]$_.Name) })
         }
@@ -132,7 +134,7 @@ function Get-VhcProtectedWorkloads {
         try {
             $warned    = $null
             $inventory = @(Find-VBRHvEntity -WarningVariable warned | Where-Object { $_ })
-            if (Test-IncompleteWarning $warned) { $status['Hyper-V'] = 'Partial' }
+            if (Test-IncompleteWarning $warned 'Hyper-V') { $status['Hyper-V'] = 'Partial' }
             $isProtected   = { "$($_.Type)" -eq 'Vm' -and $names['Hyper-V'].Contains([string]$_.Name) }
             $hvProtected   = @($inventory | Where-Object $isProtected)
             $hvUnprotected = @($inventory | Where-Object { -not (& $isProtected) })
@@ -147,7 +149,7 @@ function Get-VhcProtectedWorkloads {
         try {
             $warned    = $null
             $inventory = @(Get-VBRDiscoveredComputer -WarningVariable warned | Where-Object { $_ })
-            if (Test-IncompleteWarning $warned) { $status['Physical'] = 'Partial' }
+            if (Test-IncompleteWarning $warned 'Physical') { $status['Physical'] = 'Partial' }
             $physProtected   = @($inventory | Where-Object { $names['Physical'].Contains([string]$_.Name) })
             $physUnprotected = @($inventory | Where-Object { -not $names['Physical'].Contains([string]$_.Name) })
         }
