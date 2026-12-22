@@ -34,13 +34,14 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkl
                 {
                     foreach (var rec in n)
                     {
-                        if(rec.BackupMode != string.Empty)
+                        // File server lines carry no size; every share does, even one whose server is unknown.
+                        if (!string.IsNullOrEmpty(rec.TotalShareSize))
                         {
                             NasWorkloads nas = new();
                             nas.FileShareType = rec.FileShareType;
                             nas.TotalShareSize = this.CalculateStorageString(rec.TotalShareSize);
-                            nas.TotalFilesCount = Convert.ToDouble(rec.TotalFilesCount);
-                            nas.TotalFoldersCount = Convert.ToDouble(rec.TotalFoldersCount);
+                            nas.TotalFilesCount = Count(rec.TotalFilesCount);
+                            nas.TotalFoldersCount = Count(rec.TotalFoldersCount);
                             p.nasWorkloads.Add(nas);
                         }
 
@@ -61,9 +62,9 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkl
                         NasWorkloads nas = new();
                         nas.FileShareType = "Object";
                         nas.TotalShareSize = this.CalculateStorageString(rec.TotalObjectStorageSize);
-                        nas.TotalFilesCount = Convert.ToDouble(rec.TotalObjectsCount);
+                        nas.TotalFilesCount = Count(rec.TotalObjectsCount);
 
-                        if (nas.TotalFilesCount > 0 || Convert.ToDouble(rec.TotalObjectStorageSize) > 0)
+                        if (nas.TotalFilesCount > 0 || Count(rec.TotalObjectStorageSize) > 0)
                         {
                             p.nasWorkloads.Add(nas);
                         }
@@ -82,6 +83,9 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkl
 
             return p;
         }
+
+        // One unreadable cell must not take down the whole table.
+        private static double Count(string text) => CsvNumber.TryParse(text, out double value) ? value : 0;
 
         private string CalculateStorageString(string size)
         {
@@ -113,7 +117,7 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR.VbrTables.ProtectedWorkl
                 }
                 else
                 {
-                    return $"{sizeD:0.00} KB";
+                    return $"{sizeD / 1024:0.00} KB";
                 }
             }
             catch(Exception ex)

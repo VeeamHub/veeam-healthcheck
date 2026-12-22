@@ -159,3 +159,89 @@ Describe 'Get-NasInfo per-stage failure isolation (#210)' {
         }
     }
 }
+
+Describe 'Get-NasInfo VMC.log line prefix (#112)' {
+
+    BeforeEach {
+        $script:TempPath = Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+        New-Item -Path $script:TempPath -ItemType Directory -Force | Out-Null
+        Mock Test-Path -MockWith { $true }
+
+        function Invoke-NasInfo([string]$Prefix, [string[]]$Lines) {
+            $VmcLines = @("$Prefix=======================UNSTRUCTURED DATA==========================") +
+                @($Lines | ForEach-Object { "$Prefix$_" }) +
+                @("$Prefix=======================PLATFORM PROXIES==========================")
+            # Not $script:, which would resolve to Get-NasInfo.ps1's own scope when it calls the mock.
+            Mock Get-Content -MockWith { $VmcLines } -ParameterFilter {
+                $LiteralPath -eq 'C:\ProgramData\Veeam\Backup\Utils\VMC.log'
+            }
+            & $script:ScriptPath -VBRServer 'TESTSRV' -VBRVersion 13 -ReportPath $script:TempPath
+        }
+        function Get-NasHeader([string]$Name) {
+            ([System.IO.File]::ReadAllLines((Join-Path $script:TempPath "TESTSRV_$Name.csv"))[0]) -replace '"', ''
+        }
+        function Import-NasCsv([string]$Name) {
+            @(Import-Csv -LiteralPath (Join-Path $script:TempPath "TESTSRV_$Name.csv"))
+        }
+
+        $script:NasLines = @(
+            'FileShareID: share-1, FileShareType: SMB, TotalShareSize: 1596656, BackupMode: Direct, FileProxy: { Mode: Auto, ProxyIDs: [] }, CacheRepository: repo-1, BackupIOControlLevel: 3, TotalFilesCount: 22, TotalFoldersCount: 2'
+            'FileShareID: server-1, FileShareType: SmbServer, BackupMode: Snapshot, FileProxy: { Mode: Auto, ProxyIDs: [] }, CacheRepository: repo-2, BackupIOControlLevel: 3, ChildSharesCount: 1'
+            'FileShareID: child-orphan, FileShareType: SmbServerChildShare, TotalShareSize: 5, TotalFilesCount: 1, TotalFoldersCount: 1, ParentServerID: none'
+            'FileShareID: child-1, FileShareType: SmbServerChildShare, TotalShareSize: 7, TotalFilesCount: 3, TotalFoldersCount: 1, ParentServerID: server-1'
+            'ObjectStorageBucketID: bucket-1, ParentObjectStorageID: store-1, TotalObjectStorageSize: 8600, TotalObjectsCount: 10, AvgIncrementSize: 0, AvgObjectsCountPerInc: 0'
+        )
+    }
+
+    AfterEach {
+        Remove-Item -LiteralPath $script:TempPath -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
+    It 'exports IDs under their own column names for the <Format> prefix' -ForEach @(
+        @{ Format = 'VBR 12'; Prefix = '[21.12.2026 14:51:15.920]    <22>    Info (3)    ' }
+        @{ Format = 'VBR 13'; Prefix = '[21.12.2026 14:51:15.920]    <22> [0005]    Info (3)    ' }
+        @{ Format = 'bare thread number'; Prefix = '[21.12.2026 14:51:15.920]    22 [0005]    Info (3)    ' }
+    ) {
+        Invoke-NasInfo -Prefix $Prefix -Lines $script:NasLines
+
+        Get-NasHeader 'NasObjectSourceStorageSize' |
+            Should -Be 'ObjectStorageBucketID,ParentObjectStorageID,TotalObjectStorageSize,TotalObjectsCount,AvgIncrementSize,AvgObjectsCountPerInc'
+        (Import-NasCsv 'NasObjectSourceStorageSize')[0].ObjectStorageBucketID | Should -Be 'bucket-1'
+        (Import-NasCsv 'NasSharesize').FileShareID | Should -Be @('child-orphan', 'child-1', 'share-1')
+        [System.IO.File]::ReadAllText((Join-Path $script:TempPath 'CollectorNasInfo.log')) | Should -Not -Match '\[WARNING\]'
+    }
+
+    It 'gives a child share the fields of its file server, and keeps columns the first row lacks' {
+        Invoke-NasInfo -Prefix '[21.12.2026 14:51:15.920]    <22> [0005]    Info (3)    ' -Lines $script:NasLines
+
+        $rows = Import-NasCsv 'NasSharesize'
+        $child = $rows | Where-Object FileShareID -eq 'child-1'
+        $child.BackupMode | Should -Be 'Snapshot'
+        $child.CacheRepository | Should -Be 'repo-2'
+        $child.FileShareType | Should -Be 'SmbServerChildShare'
+        $child.TotalShareSize | Should -Be '7'
+        ($rows | Where-Object FileShareID -eq 'child-orphan').BackupMode | Should -BeNullOrEmpty
+        ($rows | Where-Object FileShareID -eq 'share-1').BackupMode | Should -Be 'Direct'
+    }
+
+    It 'logs one WARNING and still exports every row for the unknown prefix <Prefix>' -ForEach @(
+        @{ Prefix = '[21.12.2026 14:51:15.920] thread=22, Info - ' }
+        @{ Prefix = '[new format] thread=22, Info - ' }
+    ) {
+        Invoke-NasInfo -Prefix $Prefix -Lines $script:NasLines
+
+        $log = [System.IO.File]::ReadAllText((Join-Path $script:TempPath 'CollectorNasInfo.log'))
+        [regex]::Matches($log, '\[WARNING\].*prefix').Count | Should -Be 1
+        $log | Should -Not -Match '\[ERROR\]'
+        (Import-NasCsv 'NasSharesize').TotalShareSize | Should -Be @('5', '7', '1596656')
+        (Import-NasCsv 'NasObjectSourceStorageSize')[0].TotalObjectStorageSize | Should -Be '8600'
+    }
+
+    It 'exports rows whose column names differ only by case' {
+        Invoke-NasInfo -Prefix '[21.12.2026 14:51:15.920]    <22> [0005]    Info (3)    ' -Lines @(
+            'FileShareID: share-1, FileShareType: SMB, TotalShareSize: 1'
+            'FileShareID: share-2, FileShareType: SMB, totalShareSize: 2')
+
+        (Import-NasCsv 'NasSharesize').TotalShareSize | Should -Be @('1', '2')
+    }
+}
