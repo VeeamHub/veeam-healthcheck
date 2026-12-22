@@ -68,4 +68,5 @@
 - **2026-12-22** - `_HvUnprotected.csv` still lists hosts with their Type, as before: the live CSV check requires rows in it on every lab server, and the report drops them (ISC-183.12).
 - **2026-12-22** - The PowerPoint holds 12 rows a slide, so a few thousand names would add hundreds of slides (ISC-216.3).
 - **2026-12-22** - The KPI card counts VMware, Hyper-V and physical only. Other platforms have no inventory, so their protected workloads would raise the percentage without any unprotected ones to set against them (ISC-183.11).
+- **2026-12-22** - The live CSV check no longer requires the three Entra files on vbr-13-sql. That server returns no Entra tenant; the old collector wrote one blank row to each file, and the check passed on those. vbr-2 has a tenant and still requires all three (ISC-183.10).
 - **2026-12-22** - The NAS table is out of scope here; it is handled under #112.
