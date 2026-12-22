@@ -556,7 +556,7 @@ namespace VeeamHealthCheck.Functions.Reporting.DataTypes
                 {
                     CJobTypeInfos j = new();
                     j.Name = r.Name;
-                    j.JobType = CJobTypesParser.GetJobType(r.JobType);
+                    j.JobType = CJobTypesParser.GetJobType(r.Type);
                     j.RepoName = this.MatchRepoIdToRepo(r.TargetRepositoryId);
                     eInfoList.Add(j);
                 }
