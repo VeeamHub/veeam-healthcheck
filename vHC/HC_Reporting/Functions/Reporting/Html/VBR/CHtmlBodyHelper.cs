@@ -43,21 +43,9 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR
             // this.DataCollectionSummaryTable();
             // this.log.Info(this.logStart + "DataCollectionSummaryTable completed.");
             
-            this.log.Info(this.logStart + "Generating BackupServerTable...");
-            this.BackupServerTable();
-            this.log.Info(this.logStart + "BackupServerTable completed.");
-            
-            this.HTMLSTRING += "<div class=\"two-col\">";
-
             this.log.Info(this.logStart + "Generating SecuritySummaryTable...");
             this.SecuritySummaryTable();
             this.log.Info(this.logStart + "SecuritySummaryTable completed.");
-
-            this.log.Info(this.logStart + "Generating ServerSummaryTable...");
-            this.ServerSummaryTable();
-            this.log.Info(this.logStart + "ServerSummaryTable completed.");
-
-            this.HTMLSTRING += "</div>";
 
             this.log.Info(this.logStart + "Generating ComplianceSummaryTable...");
             this.ComplianceSummaryTable();
@@ -66,6 +54,14 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR
             this.log.Info(this.logStart + "Generating ComplianceDetailTable...");
             this.ComplianceDetailTable();
             this.log.Info(this.logStart + "ComplianceDetailTable completed.");
+
+            this.log.Info(this.logStart + "Generating BackupServerTable...");
+            this.BackupServerTable();
+            this.log.Info(this.logStart + "BackupServerTable completed.");
+
+            this.log.Info(this.logStart + "Generating ServerSummaryTable...");
+            this.ServerSummaryTable();
+            this.log.Info(this.logStart + "ServerSummaryTable completed.");
 
             this.log.Info(this.logStart + "Generating Configuration Tables section...");
             this.ConfigurationTablesSection();
@@ -79,8 +75,6 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR
             this.RepositoryInfoSection();
             this.log.Info(this.logStart + "Repository Info section completed.");
 
-            this.HTMLSTRING += this.tables.AddLocationsTable(this.SCRUB);
-
             this.log.Info(this.logStart + "Generating Cloud Connect section...");
             this.CloudConnectSection();
             this.log.Info(this.logStart + "Cloud Connect section completed.");
@@ -89,12 +83,12 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR
             this.JobTablesSection();
             this.log.Info(this.logStart + "Job Tables section completed.");
 
-            // General Settings (credentials/roles/email) and Registry Keys are
-            // reference/appendix material. Emit them after the job tables so the body
-            // flows Overview -> Infrastructure -> Cloud -> Jobs -> Misc, matching the
-            // sidebar grouping; Registry Keys map to the sidebar "Misc" group, which is
-            // last (issue #146). Previously these sat between Configuration Tables and
-            // Proxy Info, interrupting the Infrastructure -> Cloud -> Jobs flow.
+            this.log.Info(this.logStart + "Generating Performance section...");
+            this.JobConcurrencyTable();
+            this.TaskConcurrencyTable();
+            this.log.Info(this.logStart + "Performance section completed.");
+
+            // General Settings and Registry Keys follow Performance in the sidebar.
             this.log.Info(this.logStart + "Generating General Settings section...");
             this.GeneralSettingsSection();
             this.log.Info(this.logStart + "General Settings section completed.");
@@ -185,9 +179,6 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR
             this.HTMLSTRING += this.tables.AddConfigurationTablesHeader();
             
             // Add child configuration tables
-            this.JobSummaryTable();
-            this.MissingJobsTable();
-            this.ProtectedWorkloadsTable();
             this.ManagedServersTable();
             
             // Close the parent section
@@ -209,15 +200,16 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR
         {
             this.HTMLSTRING += this.tables.AddRepositoryInfoHeader();
 
+            this.RepoTable();
             this.SobrTable();
             this.ExtentTable();
             this.CapacityTierExtentTable();
             this.ArchiveTierExtentTable();
             this.ObjectStorageReposTable();
-            this.RepoTable();
 
             this.HTMLSTRING += this.tables.AddRepositoryInfoFooter();
 
+            this.HTMLSTRING += this.tables.AddLocationsTable(this.SCRUB);
             this.OrphanedSupersededBackupsTable();
         }
 
@@ -303,9 +295,10 @@ namespace VeeamHealthCheck.Functions.Reporting.Html.VBR
         {
             this.HTMLSTRING += this.tables.AddJobTablesHeader();
 
-            this.JobConcurrencyTable();
-            this.TaskConcurrencyTable();
             this.JobSessionSummaryTable();
+            this.ProtectedWorkloadsTable();
+            this.MissingJobsTable();
+            this.JobSummaryTable();
             this.JobInfoTable();
             this.HTMLSTRING += this.tables.AddJobTablesFooter();
         }
