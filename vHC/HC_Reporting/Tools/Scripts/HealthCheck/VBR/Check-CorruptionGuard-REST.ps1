@@ -7,7 +7,7 @@
 # "N/A (non-VM)" and are excluded from the True/False results automatically.
 
 param(
-    [string] $Server   = "vbr-v13-rtm.home.lab",
+    [string] $Server   = "localhost",
     [int]    $Port     = 9419,
     [string] $Username = "veeamadmin",
     [string] $ApiVer   = "1.3-rev1"

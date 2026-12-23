@@ -46,7 +46,7 @@ namespace VhcXTests
         [Fact]
         public void LoadCredFile_ValidSingleHost_ReturnsZero()
         {
-            string json = $"{{ \"vbr01.home.lab\": {{ \"Username\": \"veeamadmin\", \"PasswordBase64\": \"{B64("p@ssw0rd")}\" }} }}";
+            string json = $"{{ \"vbr01.example.com\": {{ \"Username\": \"veeamadmin\", \"PasswordBase64\": \"{B64("p@ssw0rd")}\" }} }}";
             int rc = new CArgsParser(new string[] { }).LoadCredFile(WriteCredFile(json));
             Assert.Equal(0, rc);
         }
@@ -59,7 +59,7 @@ namespace VhcXTests
             for (int i = 1; i <= 15; i++)
             {
                 if (i > 1) sb.Append(',');
-                sb.Append($"\"vbr{i:D2}.home.lab\": {{ \"Username\": \"svc{i}\", \"PasswordBase64\": \"{B64("pw-" + i)}\" }}");
+                sb.Append($"\"vbr{i:D2}.example.com\": {{ \"Username\": \"svc{i}\", \"PasswordBase64\": \"{B64("pw-" + i)}\" }}");
             }
             sb.Append('}');
 
@@ -71,7 +71,7 @@ namespace VhcXTests
         public void LoadCredFile_CaseInsensitiveKeys_ReturnsZero()
         {
             // Property names are deserialized case-insensitively (username/passwordbase64).
-            string json = "{ \"vbr01.home.lab\": { \"username\": \"veeamadmin\", \"passwordbase64\": \"" + B64("x") + "\" } }";
+            string json = "{ \"vbr01.example.com\": { \"username\": \"veeamadmin\", \"passwordbase64\": \"" + B64("x") + "\" } }";
             int rc = new CArgsParser(new string[] { }).LoadCredFile(WriteCredFile(json));
             Assert.Equal(0, rc);
         }
@@ -93,7 +93,7 @@ namespace VhcXTests
         [Fact]
         public void LoadCredFile_EntryMissingPassword_ReturnsNonZero()
         {
-            string json = "{ \"vbr01.home.lab\": { \"Username\": \"veeamadmin\" } }";
+            string json = "{ \"vbr01.example.com\": { \"Username\": \"veeamadmin\" } }";
             int rc = new CArgsParser(new string[] { }).LoadCredFile(WriteCredFile(json));
             Assert.NotEqual(0, rc);
         }

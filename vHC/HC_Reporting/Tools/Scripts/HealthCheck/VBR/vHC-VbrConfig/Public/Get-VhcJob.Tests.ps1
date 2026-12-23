@@ -2328,7 +2328,7 @@ Describe 'Stale-ObjectId guard: GetObjectsInJob() cross-reference' {
         # 'Host' below is a placeholder; the real type names for host, folder,
         # tag and cluster entries are unknown. ADR 0024 / the code comment at
         # ~457 say other dynamic-scope types are "deliberately left uncovered
-        # without live evidence". Plan scenarios S9/S10 settle this on zbook.
+        # without live evidence". Plan scenarios S9/S10 settle this on a live server.
         $Vm1Id       = [guid]'a2000000-0000-0000-0000-000000000001'
         $Vm2Id       = [guid]'a2000000-0000-0000-0000-000000000002'
         $Vm3Id       = [guid]'a2000000-0000-0000-0000-000000000003'

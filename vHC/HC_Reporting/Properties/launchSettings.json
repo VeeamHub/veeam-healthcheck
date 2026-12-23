@@ -2,10 +2,10 @@
   "profiles": {
     "VeeamHealthCheck": {
       "commandName": "Project",
-      "commandLineArgs": "/run /remote /host=vbr-v13-primary.home.lab /debug",
+      "commandLineArgs": "/run /remote /host=vbr.example.com /debug",
       "remoteDebugEnabled": false,
       "authenticationMode": "Windows",
-      "remoteDebugMachine": "192.168.20.27:4026"
+      "remoteDebugMachine": "192.0.2.10:4026"
     }
   }
 }

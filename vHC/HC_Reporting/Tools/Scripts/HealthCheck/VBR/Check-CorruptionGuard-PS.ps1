@@ -7,7 +7,7 @@
 # jobs (different internal feature). Use the REST variant for VM-job-only results.
 
 param(
-    [string] $Server     = "vbr-v13-rtm.home.lab",
+    [string] $Server     = "localhost",
     [string] $Username   = "veeamadmin"
 )
 

@@ -29,7 +29,7 @@ Run (exit 0) · **HTML** (exists, size, anchors, no error leakage) ·
   -Baseline   'C:\temp\vhc-e2e-baseline.json'
 
 # Build first, then live end-to-end (run on/near the VBR server):
-./Invoke-VhcE2E.ps1 -Mode live -LabServer vbr-v13-rtm -Build
+./Invoke-VhcE2E.ps1 -Mode live -LabServer vbr-v13 -Build
 
 # Seed/refresh the baseline AFTER an intentional, reviewed report change:
 ./Invoke-VhcE2E.ps1 -Mode import -ImportPath <dir> -Baseline <file> -UpdateBaseline

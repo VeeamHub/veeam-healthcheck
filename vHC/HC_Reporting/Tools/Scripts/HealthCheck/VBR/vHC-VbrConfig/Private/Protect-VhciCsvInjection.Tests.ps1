@@ -43,7 +43,7 @@ Describe 'ConvertTo-VhciCsvSafeValue' {
 
         It 'leaves safe string "<in>" unchanged' -ForEach @(
             @{ in = 'PROD - Aux Infra' }
-            @{ in = 'server01.home.lab' }
+            @{ in = 'server01.example.com' }
             @{ in = 'DOMAIN\svc' }
             @{ in = 'VMware Backup' }
         ) {

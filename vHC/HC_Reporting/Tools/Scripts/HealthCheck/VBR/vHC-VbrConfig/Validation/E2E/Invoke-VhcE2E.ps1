@@ -14,12 +14,12 @@
 #   ./Invoke-VhcE2E.ps1 -Mode import -ImportPath 'C:\temp\vHC\Original\VBR\host\ts' -Baseline .\baseline.json
 #
 #   # Live end-to-end ON the VBR server, then validate:
-#   ./Invoke-VhcE2E.ps1 -Mode live -LabServer vbr-v13-rtm -Build
+#   ./Invoke-VhcE2E.ps1 -Mode live -LabServer vbr-v13 -Build
 #
 #   # Live end-to-end from THIS workstation against a REMOTE VBR (collect over
 #   # PS-remoting). Needs a DPAPI-seeded cred for the host (run once:
-#   # VeeamHealthCheck.exe /savecreds /host=vbr-v13-rtm.home.lab) or a -CredFile:
-#   ./Invoke-VhcE2E.ps1 -Mode live -LabServer vbr-v13-rtm -RemoteHost vbr-v13-rtm.home.lab -Build
+#   # VeeamHealthCheck.exe /savecreds /host=vbr-v13.example.com) or a -CredFile:
+#   ./Invoke-VhcE2E.ps1 -Mode live -LabServer vbr-v13 -RemoteHost vbr-v13.example.com -Build
 #
 # Exit 0 = all gates passed; 1 = one or more gates failed; 2 = setup error.
 # ---------------------------------------------------------------------------

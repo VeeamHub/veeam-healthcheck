@@ -1451,7 +1451,7 @@ This repo builds and runs the Avalonia GUI cross-platform now (per the WPF→Ava
 - [x] **Step 1: Build and run the real app**
 
 `vHC/HC_Reporting/Properties/launchSettings.json` has a committed default profile with
-`"commandLineArgs": "/run /remote /host=vbr-v13-primary.home.lab /debug"`. Plain
+`"commandLineArgs": "/run /remote /host=vbr.example.com /debug"`. Plain
 `dotnet run --project ...` silently applies this profile, which `CArgsParser.cs`
 routes to CLI remote-collection mode (`/run` at line 127) instead of GUI mode
 (`args.Length == 0` at line 50) — the window never opens, with no error or

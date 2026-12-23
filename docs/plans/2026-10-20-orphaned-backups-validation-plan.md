@@ -7,10 +7,10 @@ Written 2026-10-19 against `origin/dev` @ `5de0d9fa`. Line numbers below are for
 
 - **Progress (2026-10-20).** The three no-lab risks in section 4.3 were tested and all confirmed (R1, R2, R3). They are fixed in #301, with tests that fail on `dev` and pass with the fix. Each fix still rests on assumptions about real VBR object shapes, which the scenarios below confirm. The OnDiskGB sizing fix (R5) is #300.
 - **Live findings (2026-10-20).**
-  - zbook's 7 jobs report these `GetObjectsInJob()` `Object.Type` values: `Host` for a Hyper-V job that backs up the whole host, `EpContainer` for both agent jobs, and `Directory` for the NAS jobs. None is `Vm`. Containers really do come back unexpanded, so R2 is real. `Vm` itself is still unconfirmed live.
+  - The Windows test host's jobs report these `GetObjectsInJob()` `Object.Type` values: `Host` for a Hyper-V job that backs up the whole host, `EpContainer` for both agent jobs, and `Directory` for the NAS jobs. None is `Vm`. Containers really do come back unexpanded, so R2 is real. `Vm` itself is still unconfirmed live.
   - On vbr-2, a HPE Morpheus VME job's Superseded row (16.4 GB) disappeared after #301. Either R2's leaf allowlist lacks the plug-in workload type, or the sweep failed (below). The type strings for plug-in platforms (Morpheus, Proxmox, Nutanix, oVirt) must be captured before un-gating. CI does not upload collector logs, so they have to come from a CI step that prints only the distinct types, or from a direct query.
   - **R11, sweep fragility.** On vbr-2, one NAS job pointing at a deleted repository made the unscoped `Get-VBRRestorePoint` throw ("Unable to find repository id ..."). Orphaned detection then reported "not evaluated" for the whole server, and the Entra and NAS collectors failed on the same SDK error. Customer estates have broken jobs like this, so a single bad job must not disable detection everywhere. Add a scenario (a job whose repository was deleted) and a criterion for it.
-- **zbook (VBR 13.1 on PostgreSQL) has not been fully inventoried yet.** Everything about its capacity is labelled **[A]** (assumption). Appendix A is a read-only inventory to run first (`VHC_WINHOST` set to the host) that turns the [A] items into facts.
+- **The Windows test host has not been fully inventoried yet.** Everything about its capacity is labelled **[A]** (assumption). Appendix A is a read-only inventory to run first (`VHC_WINHOST` set to the host) that turns the [A] items into facts.
 - **ADR 0025 is stale.** It says "no sweep-forcing code exists anywhere". `Get-VhcJob.ps1:84-109` now forces `$NeedsSweep = $true` (marked TEMPORARY, 2026-08-26). Un-gating should land an ADR that supersedes 0022/0025 or removes the override. Ben owns that call.
 - **A sizing fix is open as draft PR #300:** `OnDiskGB` goes back to including removed-object (StaleObject) points via a new `$OnDiskPoints`, while `OriginalSize` still excludes them. The sizing checks in section 5 are written for both behaviours.
 - Existing coverage is all mocks. The Pester tests (`Get-VhcJob.Tests.ps1`, `Get-VhcOrphanedSupersededBackups.Tests.ps1`) and xUnit tests (`OrphanedSupersededBackupAggregatorTests`, `COrphanedSupersededBackupsTableTests`, `OrphanedSupersededExperimentsGateTests`) never touch a real VBR. Live CI (`Test-VhcLiveRun.ps1`, `Scrub` check, lines 789-804) only asserts the section and JSON key are **present**. Nothing compares categories or bytes with what VBR says.
@@ -47,10 +47,10 @@ C#: the aggregator groups by `(RepositoryId, JobName, CurrentJobId, Category)` (
 | R1 | `Superseded` has no liveness guard but is summed as "potentially reclaimable". #278 fixed only `Unresolved`-to-`Orphaned`. The #221 framing (live data presented as reclaimable) can still occur via `Superseded`. | `Get-VhcOrphanedSupersededBackups.ps1:253-261`; `COrphanedSupersededBackupsTable.cs:31-32,201-204` | Highest. Needs a scenario where VBR says "current" and VHC says Superseded (S9, S10). |
 | R2 | `StaleObject` membership is the raw `GetObjectsInJob()`. Only `Vapp` containers are special-cased. A job with an explicit VM plus a container (folder, host, cluster, tag, agent group) gets `MatchedAny=true`, and every VM that lives only inside the container looks stale while it is being backed up daily. | `Get-VhcJob.ps1:457-467, 513-516, 529-551`; ADR 0024 "left uncovered without live evidence" | Direct false positive on active data. |
 | R3 | #278's recency state is built only from `Unresolved` candidates. Sibling chains under the same parent that resolved to a job (the common #268 shape: VM chain unresolved, agent chain resolved) are never consulted, although the PR text says "nothing under its parent backup was written". | `Get-VhcOrphanedSupersededBackups.ps1:139-166` (line 143 `continue`) | The #221 guard is narrower than described. Cheap to unit-test, then confirm live. |
-| R4 | `Tier2Suppressed` marks an active chain `Superseded` when tier 1 fails for it but the job has another tier-1 chain. #270 notes plug-in types may not populate parent `JobId`. | `Get-VhcJob.ps1:348-357`, `#270 "Not verified"` | Reachable on non-zbook job types. |
+| R4 | `Tier2Suppressed` marks an active chain `Superseded` when tier 1 fails for it but the job has another tier-1 chain. #270 notes plug-in types may not populate parent `JobId`. | `Get-VhcJob.ps1:348-357`, `#270 "Not verified"` | Reachable on job types the test host lacks. |
 | R5 | `OnDiskGB` currently excludes StaleObject points (so job size looks smaller than the console). PR #300 reverses this. | `Get-VhcJob.ps1:579-585` (dev); PR #300 adds `$OnDiskPoints` | Reconciliation must pick the right formula (section 4). |
 | R6 | Forced global sweep: cost unknown at scale, and a sweep failure silently becomes "not evaluated". | `Get-VhcJob.ps1:109, 385-411`; memory note: Jobs collector hit 264 s on a large estate before sweep existed | Perf gate (section 5). |
-| R7 | Window of 35 days vs jobs that legitimately write less often (monthly or quarterly Backup Copy, paused job) combined with a discovery gap (#222/#224) gives `Orphaned` for a live chain. | `Get-VhcOrphanedSupersededBackups.ps1:257-258` | Cannot be proven in a week on zbook; needs the aged-chain set (S12) and the v12 lab. |
+| R7 | Window of 35 days vs jobs that legitimately write less often (monthly or quarterly Backup Copy, paused job) combined with a discovery gap (#222/#224) gives `Orphaned` for a live chain. | `Get-VhcOrphanedSupersededBackups.ps1:257-258` | Cannot be proven in a week on the test host; needs the aged-chain set (S12) and the v12 lab. |
 | R8 | A `GetStorage()` failure drops that point from the size silently (WARNING only). | `Get-VhcOrphanedSupersededBackups.ps1:62-70, 327-339` | Understated GB; check logs for the warning in every run. |
 | R9 | HTML shows GB with `N0` rounding, so lab-scale (sub-GB) errors are invisible in the HTML. | `COrphanedSupersededBackupsTable.cs:34-35` | Compare against CSV/JSON bytes, and make lab chains at least a few GB where the HTML is checked. |
 | R10 | Zero-overlap guard false negative when a job's whole membership is swapped (accepted in ADR 0024). | `Get-VhcJob.ps1:521-534` | Document, measure, do not block on it. |
@@ -62,9 +62,9 @@ Conventions:
 - "Run" = one job execution (tiny sources, 1-3 min each). A chain needs one full + two incrementals minimum, so **3 runs**. A second chain from the same job needs `Start-VBRJob -FullBackup` or an active full (1 run).
 - **Truth** = the oracle in section 4 (SDK facts) cross-checked with the staging ledger (what we did on purpose).
 - "No row" means the `(BackupId, ObjectId)` must not appear in `_orphanedSupersededBackups.csv`.
-- Zbook column: Y = stageable, H = needs Hyper-V or another hypervisor [A], A = needs an agent source (zbook can back itself up with a file-level agent job [A]), N = not on zbook.
+- Test host column: Y = stageable, H = needs Hyper-V or another hypervisor [A], A = needs an agent source (the test host can back itself up with a file-level agent job [A]), N = not on the test host.
 
-| ID | Scenario | Stage (short) | Truth from VBR | Expected VHC | Zbook | Targets |
+| ID | Scenario | Stage (short) | Truth from VBR | Expected VHC | Test host | Targets |
 |---|---|---|---|---|---|---|
 | S0 | Healthy baseline: 2 jobs, 2-3 objects each | Create, run 3x | Job owns backup; all objects current; newest today | **No rows.** `OnDiskGB` = file bytes. Meta `SweepRan=True`. | Y | false positives, sizing |
 | S1 | Deleted job, backups retained, newest point recent (the #221 shape) | S0 job B, then `Remove-VBRJob`; backup stays as orphaned | `JobId` names no job; newest < W | W=35: **Unresolved**; W=0: **Orphaned**. Bytes counted as reclaimable only in the Orphaned case. | Y | #221, R7 |
@@ -99,7 +99,7 @@ Cross-cutting assertions applied to every scenario:
 
 Create two folder repos on a data disk: `D:\VhcLab\RepoA`, `D:\VhcLab\RepoB` (RepoB is the Backup Copy target). Keep sources tiny. Syntax below is an outline; confirm cmdlet parameters on 13.1 with `Get-Help`.
 
-- **Sources.** Preferred: 3 small Hyper-V VMs of 1-2 GB each [A] (Alpine or Windows Server Core). Fallback: a managed-by-server file-level agent job on zbook itself over three small folders (100-300 MB each). Both give per-object chains in seconds.
+- **Sources.** Preferred: 3 small Hyper-V VMs of 1-2 GB each [A] (Alpine or Windows Server Core). Fallback: a managed-by-server file-level agent job on the test host itself over three small folders (100-300 MB each). Both give per-object chains in seconds.
 - **Run count.** `Start-VBRJob -Job $j` three times per scenario, then `-FullBackup` once if a second chain is needed. Allow ~10 minutes per scenario once sources exist. Total for S0-S11: roughly one working day of clicking, mostly waiting.
 - **Delete a job (S1/S2/S12).** Console: Home > Jobs > right-click > Delete. The backup remains under Disk (Orphaned). PowerShell: `Remove-VBRJob -Job $j -Confirm:$false`. Never choose "Delete from disk".
 - **Remove a VM (S5).** Console: Edit job > Virtual Machines > Remove. PowerShell: `Get-VBRJobObject -Job $j -Name VM3 | Remove-VBRJobObject`.
@@ -186,7 +186,7 @@ Per job `J` (use the oracle's file bytes as truth, local repo only):
 
 ## 6. Performance
 
-What to measure on zbook and on each CI lab:
+What to measure on the test host and on each CI lab:
 
 1. The existing log line `Restore point sweep: Nms elapsed, P restore points, J jobs, natural-gate=…, effective-gate=…` (`Get-VhcJob.ps1:383`) and the preceding `BackupId grouping: P restore points reduced to G groups` line. Both end up in the collector log, so CI runs give free data points.
 2. Isolated timings in a pwsh session on the VBR host (read-only):
@@ -194,29 +194,29 @@ What to measure on zbook and on each CI lab:
    - `Measure-Command { $groupRepresentatives | % { try { $_.GetSourceJob() } catch {} } }` (ADR 0022 measured ~9 ms/call).
    - tier 2 cost for unresolved groups (`GetBackup().GetParentOrThis()`), and tier 3 (`GetLastBackup()` + scoped `Get-VBRRestorePoint -Backup` per Backup Copy job).
    - Peak `WorkingSet64` of the pwsh process (the sweep holds every restore point object).
-3. A/B on zbook: run VHC once as shipped (forced sweep) and once with line 109 commented out in the scratch tree (natural gate). On an all-allowlist zbook the delta is exactly what the override costs.
+3. A/B on the test host: run VHC once as shipped (forced sweep) and once with line 109 commented out in the scratch tree (natural gate). On an all-allowlist host the delta is exactly what the override costs.
 
-Model for extrapolation: `T ≈ a + b·P + c·G + d·U + e·C`, where P = restore points, G = BackupId groups, U = unresolved groups, C = Backup Copy jobs. Fit it with data points from zbook, vbr-2, vbr-13-sql and vbr-12 (collector logs from CI, no extra runs needed), then project to 10k, 50k and 500k points. Because grouping reduced `GetSourceJob()` calls from P to G, expect fetch time and memory to dominate at large P. Report: projected seconds and GB RAM for 50k and 500k points, and the share of the whole Jobs collector.
+Model for extrapolation: `T ≈ a + b·P + c·G + d·U + e·C`, where P = restore points, G = BackupId groups, U = unresolved groups, C = Backup Copy jobs. Fit it with data points from the test host, vbr-2, vbr-13-sql and vbr-12 (collector logs from CI, no extra runs needed), then project to 10k, 50k and 500k points. Because grouping reduced `GetSourceJob()` calls from P to G, expect fetch time and memory to dominate at large P. Report: projected seconds and GB RAM for 50k and 500k points, and the share of the whole Jobs collector.
 
 Acceptance (proposed, Ben to confirm): the sweep adds no more than 60 s per 10k restore points projected, memory stays under 2 GB at 50k points, and the Jobs collector stays well inside the collection timeout (the pre-3.0.1.110 5-minute timeout history is in memory). If it fails, the fallback is not to revert silently: restrict the sweep to environments with more than one backup chain per job, or cache (the override comment's own options).
 
-## 7. zbook feasibility
+## 7. Test host feasibility
 
-Known: HP ZBook, Windows, VBR 13.1 on PostgreSQL, .NET 10 SDK, SSH, driven by `vhc-verify.sh winhost --live` (profile `vbr-13-pg`).
+Known: a Windows host with VBR 13 on PostgreSQL and the .NET 10 SDK, driven by `vhc-verify.sh winhost --live` (profile `vbr-13-pg`).
 
 Assumptions to confirm with Appendix A [A]: free disk of at least 100 GB on a non-system volume; Hyper-V enabled (otherwise agent-only); existing jobs and repos are lab-safe to leave alone (the plan creates new `VhcLab-*` jobs and `D:\VhcLab` repos only).
 
-| Can stage | Cannot stage on zbook |
+| Can stage | Cannot stage on the test host |
 |---|---|
 | S0, S1, S3 (injected), S5-S8, S11, S13, S15, S18, S19 with Hyper-V or file-level agent sources | S16 vApp / Cloud Director |
-| S10, S14 with a managed agent job on zbook itself | S17 tape; plug-in platforms (Proxmox, Nutanix, oVirt, Morpheus) for R4 |
+| S10, S14 with a managed agent job on the test host itself | S17 tape; plug-in platforms (Proxmox, Nutanix, oVirt, Morpheus) for R4 |
 | S2/S12 true aged Orphaned, after 36 days of waiting | Large-estate performance; v12 behaviours (PS 5.1, tier C discovery); SQL Server config DB; remote collection |
 | Perf baseline at tiny scale (tens of points) | Object-storage or block-clone repo behaviour |
 
 Needs the CI labs or other hosts:
 - **vbr-12 (PostgreSQL, PS 5.1):** the only place the #222 job-discovery gap exists, so the realistic "unresolvable but active" chain (S3) and R7 live here. Check its collector log for tier B/C merges.
 - **vbr-2 (usdemo, remote):** widest job-type mix [A]; Cloud Director (S16), Backup Copy, plug-in types (R4), real restore point volume for the perf fit. Read-only runs only.
-- **vbr-13-sql (MsSql):** same scenarios as zbook on the other database engine; plus the A/B perf point.
+- **vbr-13-sql (MsSql):** same scenarios as the test host on the other database engine; plus the A/B perf point.
 
 How to use the CI labs without staging: add `-Check OrphanedAccuracy` to the `ci-cd.yaml` live jobs in a report-only mode (it prints diffs but does not fail) so every CI run is one more oracle comparison on real data. No lab changes needed. Make it blocking only after it has been stable for several runs.
 
@@ -226,7 +226,7 @@ All must hold, evidence attached to a tracking issue:
 
 | # | Criterion | Pass |
 |---|---|---|
-| U1 | False `Orphaned` on any active chain (A1/A2), all scenarios, W=35 and W=0 | **0**, in 3 consecutive runs on zbook plus each CI lab |
+| U1 | False `Orphaned` on any active chain (A1/A2), all scenarios, W=35 and W=0 | **0**, in 3 consecutive runs on the test host plus each CI lab |
 | U2 | False `Superseded` on a chain VBR says is current (S9, S10, S6) | 0, or R2/R4 fixed or explicitly documented and suppressed in the UI |
 | U3 | Category agreement on staged rows | 100%; known gaps (e.g. PriorChain, S13) listed and accepted by Ben |
 | U4 | Row `TotalSizeBytes` vs file bytes | within 1% (or 64 MB, whichever is larger) |
@@ -244,7 +244,7 @@ Sign-off: Adam executes and owns the evidence. **Ben signs off** the criteria, t
 1. Pester/xUnit for R1-R3, fix what fails (no lab).
 2. Land the in-flight OnDiskGB fix.
 3. Oracle script plus `OrphanedAccuracy` check, with `winhost --live --orphaned`.
-4. Stage S0-S11 on zbook; run at W=35 and W=0; fix or document findings.
+4. Stage S0-S11 on the test host; run at W=35 and W=0; fix or document findings.
 5. Start S12 (day 0) early; evaluate at day 36.
 6. Report-only check on CI labs; use their logs for the perf fit.
 7. Perf decision and ADR (Ben).
@@ -253,14 +253,14 @@ Sign-off: Adam executes and owns the evidence. **Ben signs off** the criteria, t
 
 ## 9. Effort and first three steps
 
-Estimate (working time, one person with an assistant): Pester/xUnit and fixes 1-2 days; oracle + check + winhost wiring 2 days; staging and runs on zbook 1-1.5 days; CI lab report-only wiring and perf fit 1 day; fixes from findings 1-3 days (R1/R2 are the likely large ones); sign-off and gate PR 0.5 day. **About 7-10 working days**, plus a **36-calendar-day wait** for S12 that starts the day the seed is created. The gate can come off earlier than day 36 only if Ben accepts W=0 emulation for the aged case; S12 stays on the post-ungate watch list.
+Estimate (working time, one person with an assistant): Pester/xUnit and fixes 1-2 days; oracle + check + winhost wiring 2 days; staging and runs on the test host 1-1.5 days; CI lab report-only wiring and perf fit 1 day; fixes from findings 1-3 days (R1/R2 are the likely large ones); sign-off and gate PR 0.5 day. **About 7-10 working days**, plus a **36-calendar-day wait** for S12 that starts the day the seed is created. The gate can come off earlier than day 36 only if Ben accepts W=0 emulation for the aged case; S12 stays on the post-ungate watch list.
 
 First three steps for today:
-1. **Inventory zbook (15 min).** `export VHC_WINHOST=zbook` then run Appendix A over SSH. It is read-only. This turns every [A] above into a fact and decides Hyper-V vs agent sources.
+1. **Inventory the test host (15 min).** `export VHC_WINHOST=<host>` then run Appendix A over SSH. It is read-only. This turns every [A] above into a fact and decides Hyper-V vs agent sources.
 2. **Baseline run with the raw CSV kept (20 min).** `VHC_WINHOST_KEEP=1 .claude/skills/verify-vhc/scripts/vhc-verify.sh winhost --live --no-tests`. Keep the scratch folder to read the raw `_orphanedSupersededBackups.csv`, the sweep timing line, and the meta `SweepRan`. Delete the scratch folder by hand afterwards (it holds unscrubbed data).
 3. **Start the clock and the cheap tests.** Create `D:\VhcLab` repos and the S1/S2/S12 seed (two tiny jobs, 3 runs each, then delete one job and pause the other). That begins the 36-day wait. Meanwhile write the three Pester tests (R3, R1, R2) from section 4.3; each is under an hour and R3 may already be a confirmed bug.
 
-## Appendix A. Read-only zbook inventory
+## Appendix A. Read-only test host inventory
 
 Run as one SSH call. Creates, changes, starts and deletes nothing. It does not read the REST credentials file.
 

@@ -4,7 +4,7 @@
 # fR-FR/ja/zh-cn/zh-tw keys - see commit bc13cc92 and vHC/VhcXTests/VbrLocalizationHelperTests.cs).
 # Re-running this script will silently revert those renames. Update the .txt sources to
 # match before running, or this undoes real translation-recovery work.
-#cd C:\Users\cac89\Source\Repos\VeeamHub\veeam-healthcheck\vHC\HC_Reporting\Resources\Localization
+#cd <repo>\vHC\HC_Reporting\Resources\Localization
 $loc = "A:\source\veeam-healthcheck\vHC\HC_Reporting\Resources\Localization\"
 
 & 'C:\Program Files\Microsoft Visual Studio\2022\Professional\Common7\Tools\Launch-VsDevShell.ps1'
