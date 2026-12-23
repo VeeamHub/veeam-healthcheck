@@ -9,7 +9,7 @@
 # the VBR console uses.
 
 param(
-    [string]   $Server   = "vbr-v13-rtm.home.lab",
+    [string]   $Server   = "localhost",
     [string]   $Username = "veeamadmin",
     [datetime] $FromDate = (Get-Date).AddDays(-30),
     [datetime] $ToDate   = (Get-Date)

@@ -31,7 +31,7 @@ namespace VhcXTests.Functions.Reporting.CsvHandlers
         }
 
         [Theory]
-        [InlineData("vbr-v13-rtm.home.lab_vbrinfo.csv", "vbr-v13-rtm.home.lab")]
+        [InlineData("vbr-v13.example.com_vbrinfo.csv", "vbr-v13.example.com")]
         [InlineData("backup-prod-01_vbrinfo.csv", "backup-prod-01")]
         [InlineData(@"C:\temp\vHC\Original\VBR\vbr01.contoso.com\20260101_000000\vbr01.contoso.com_vbrinfo.csv", "vbr01.contoso.com")]
         public void ExtractServerName_ReturnsFqdnPrefix(string fileName, string expected)
@@ -96,7 +96,7 @@ namespace VhcXTests.Functions.Reporting.CsvHandlers
         [Fact]
         public void ResolveServerNameFromCsvDir_ColocatedCase_StillYieldsFqdn()
         {
-            const string vbrServer = "vbr-v13-rtm.home.lab";
+            const string vbrServer = "vbr-v13.example.com";
             string collectionDir = Path.Combine(_root, "Original", "VBR", vbrServer, "20260529_103007");
             Directory.CreateDirectory(collectionDir);
             File.WriteAllText(

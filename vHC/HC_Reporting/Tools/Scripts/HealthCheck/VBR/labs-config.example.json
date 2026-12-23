@@ -12,7 +12,7 @@
     },
     {
       "name": "Windows VBR Lab (VPN required)",
-      "host": "192.168.20.x",
+      "host": "192.0.2.x",
       "port": 9419,
       "userEnvVar": "VBR_LAB_WIN_USER",
       "passwordEnvVar": "VBR_LAB_WIN_PASSWORD",

@@ -466,38 +466,38 @@ namespace VhciTest {
             Mock Get-Command -ParameterFilter { $Name -eq 'Get-VBRNASBackupCopyJob' } -MockWith { }
             Mock Get-Command -ParameterFilter { $Name -eq 'Get-VBRUnstructuredBackupCopyJob' } -MockWith { [PSCustomObject]@{ Name = 'Get-VBRUnstructuredBackupCopyJob' } }
 
-            $script:NasId = [guid]'0acc6481-e7f2-47a6-86af-ec3b644d076c'
-            $script:ObjId = [guid]'01ef403b-9d0e-4e7f-94e2-edf70d11b555'
+            $script:NasId = [guid]'aaaa0000-0000-0000-0000-000000000001'
+            $script:ObjId = [guid]'aaaa0000-0000-0000-0000-000000000002'
             $script:NasSource = [VhciTest.VBRNASBackupJob]::new()
             $script:NasSource.Id = $script:NasId
-            $script:NasSource.Name = 'VHC-NAS-Backup'
+            $script:NasSource.Name = 'Sample-NAS-Backup'
             $script:ObjSource = [VhciTest.VBRObjectStorageBackupJob]::new()
             $script:ObjSource.Id = $script:ObjId
-            $script:ObjSource.Name = 'VHC-OBJ-Backup'
+            $script:ObjSource.Name = 'Sample-OBJ-Backup'
             Mock Get-VBRUnstructuredBackupJob -MockWith { @($script:NasSource, $script:ObjSource) }
             Mock Get-VBRUnstructuredBackup -MockWith { @($script:NasSource) }
         }
 
         It 'keeps the NAS copy, drops the object-storage copy, and keeps an unresolved source with a WARNING' {
             $nasCopy = [VhciTest.NasBackupCopyJob]::new()
-            $nasCopy.Name = 'VHC-NAS-Backup (Copy) 1'
+            $nasCopy.Name = 'Sample-NAS-Backup (Copy) 1'
             $nasCopy.LinkedJobIds = @($script:NasId)
             $objCopy = [VhciTest.NasBackupCopyJob]::new()
-            $objCopy.Name = 'VHC-OBJ-Backup (Copy) 1'
+            $objCopy.Name = 'Sample-OBJ-Backup (Copy) 1'
             $objCopy.LinkedJobIds = @($script:ObjId)
             $lostCopy = [VhciTest.NasBackupCopyJob]::new()
-            $lostCopy.Name = 'VHC-Lost (Copy) 1'
+            $lostCopy.Name = 'Sample-Lost (Copy) 1'
             $lostCopy.LinkedJobIds = @([guid]'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')
             Mock Get-VBRUnstructuredBackupCopyJob -MockWith { @($nasCopy, $objCopy, $lostCopy) }
 
             { Get-VhciNasJob } | Should -Not -Throw
 
-            @($script:Exported['_nasBCJ.csv'].Name) | Should -Be @('VHC-NAS-Backup (Copy) 1', 'VHC-Lost (Copy) 1')
-            @($script:Exported['_nasBackup.csv'].Name) | Should -Be @('VHC-NAS-Backup', 'VHC-OBJ-Backup')
+            @($script:Exported['_nasBCJ.csv'].Name) | Should -Be @('Sample-NAS-Backup (Copy) 1', 'Sample-Lost (Copy) 1')
+            @($script:Exported['_nasBackup.csv'].Name) | Should -Be @('Sample-NAS-Backup', 'Sample-OBJ-Backup')
             Should -Invoke Get-VBRNASBackupCopyJob -Times 0
             Should -Invoke Get-VBRUnstructuredBackupCopyJob -Times 1 -Exactly
             Should -Invoke Write-LogFile -Times 1 -Exactly -ParameterFilter {
-                $LogLevel -eq 'WARNING' -and $Message -match [regex]::Escape('VHC-Lost (Copy) 1')
+                $LogLevel -eq 'WARNING' -and $Message -match [regex]::Escape('Sample-Lost (Copy) 1')
             }
             Should -Invoke Write-LogFile -Times 0 -ParameterFilter { $LogLevel -eq 'ERROR' }
         }
@@ -553,7 +553,7 @@ namespace VhciTest {
             }
             Should -Invoke Write-LogFile -Times 0 -ParameterFilter { $LogLevel -eq 'ERROR' }
             @($script:ModuleErrors | Where-Object { $_.CollectorName -eq 'Jobs' -and $_.Error -match 'Get-VBRUnstructuredBackupCopyJob' }) | Should -HaveCount 1
-            @($script:Exported['_nasBackup.csv'].Name) | Should -Be @('VHC-NAS-Backup', 'VHC-OBJ-Backup')
+            @($script:Exported['_nasBackup.csv'].Name) | Should -Be @('Sample-NAS-Backup', 'Sample-OBJ-Backup')
             $script:Exported.ContainsKey('_nasBCJ.csv') | Should -BeFalse
         }
     }

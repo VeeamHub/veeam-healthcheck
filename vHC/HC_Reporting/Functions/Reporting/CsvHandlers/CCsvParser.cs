@@ -634,7 +634,7 @@ namespace VeeamHealthCheck.Functions.Reporting.CsvHandlers
 
         /// <summary>
         /// Extracts the VBR server name from a collected CSV file name of the form
-        /// "{server}_vbrinfo.csv" (e.g. "vbr-v13-rtm.home.lab_vbrinfo.csv" -> "vbr-v13-rtm.home.lab").
+        /// "{server}_vbrinfo.csv" (e.g. "vbr-v13.example.com_vbrinfo.csv" -> "vbr-v13.example.com").
         /// Anchors on the known "_vbrinfo.csv" suffix so server names containing dots (FQDNs) are
         /// preserved and tokens that themselves contain underscores cannot corrupt the result.
         /// Returns null when the name does not match the expected pattern.

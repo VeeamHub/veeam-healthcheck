@@ -25,7 +25,7 @@
 #   (auto-detected: if labs-config.json exists alongside the script, used automatically)
 #
 # USAGE - single lab override
-#   .\Check-SecurityComplianceDrift-REST.ps1 -Lab 192.168.20.184 -RunScan
+#   .\Check-SecurityComplianceDrift-REST.ps1 -Lab 192.0.2.10 -RunScan
 #
 # EXIT CODES
 #   0  No drift on any lab
